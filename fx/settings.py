@@ -24,6 +24,7 @@ SETTINGS_KEYS = {
 OPTIONS = [
     ("show_hidden", "Show hidden files"),
     ("welcome", "Show welcome screen at startup"),
+    ("image_previews", "Picture previews"),
     ("keymap", "Keymap"),
     ("theme", "Colour theme"),
 ]
@@ -61,8 +62,8 @@ class Settings(View):
     def option_value(self, key):
         if key == "show_hidden":
             return "[x]" if self.cfg.show_hidden else "[ ]"
-        if key == "welcome":
-            return "[x]" if self.cfg.welcome else "[ ]"
+        if key in ("welcome", "image_previews"):
+            return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
         return f"{self.theme_name} ▸"
@@ -158,7 +159,7 @@ class Settings(View):
         kind, key = self.row
         if kind == "role":
             self.edit_role(key)
-        elif key in ("show_hidden", "welcome"):
+        elif key in ("show_hidden", "welcome", "image_previews"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})

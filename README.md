@@ -1,6 +1,6 @@
 # fx — terminal file explorer
 
-A two-pane terminal file explorer with a preview pane, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`).
+A two-pane terminal file explorer with text and picture previews, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
 
 ```sh
 ./bin/fx [DIR]
@@ -21,6 +21,25 @@ The first time you start fx, a welcome screen walks you through three steps:
 
 Nothing is saved until you choose **Start fx**. Esc on the first step leaves without saving. Run `fx --welcome` to see this screen again.
 
+## Picture previews
+
+When the selected file is a picture, the preview pane shows it drawn in coloured half-block characters (`▀`), two pixels per character cell. The line above it gives the size, the format and which decoder read it. Press **Enter** on a picture to view it full screen. There, `←` / `→` (or `j` / `k`, Space) step through the pictures in the folder, and any other key goes back. Press `e` to open the file in your editor instead.
+
+| Decoder | Formats | Notes |
+|---|---|---|
+| Pillow (if installed) | almost all: PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, … | fastest; used first |
+| ImageMagick (`magick` / `convert`) | almost all, plus HEIC, AVIF, … if your build supports them | used when Pillow is missing |
+| built-in (standard library only) | PNG (not interlaced), BMP (24/32-bit), PPM/PGM | used when neither is installed; pictures over 4 megapixels are skipped |
+
+Pictures are decoded on a background thread, so moving through a folder of large photos never blocks. The pane shows "loading picture…" until each one is ready, and recent pictures are cached.
+
+How good a picture looks depends on your terminal:
+- With 256 colours, each picture is matched to the 256-colour palette. Curses can only use about 240 colour combinations at once, so a very colourful picture keeps its most common combinations and the rest snap to their closest match.
+- 8- and 16-colour terminals get a rough version.
+- Terminals without colour show the usual text preview.
+
+To turn picture previews off, go to **Settings → Picture previews**, or set `image_previews = no` in `[options]`.
+
 ## Tabs
 
 The top bar shows three tabs and the current directory:
@@ -38,7 +57,7 @@ The top bar shows three tabs and the current directory:
 
 The **Settings** tab has two sections.
 
-**General**: show hidden files, show the welcome screen at startup, keymap and colour theme. Changes are saved as soon as you make them.
+**General**: show hidden files, show the welcome screen at startup, picture previews, keymap and colour theme. Changes are saved as soon as you make them.
 
 **Colours**: every part of the screen the current theme styles, each with a live sample:
 
@@ -49,7 +68,7 @@ The **Settings** tab has two sections.
 | `x` | undo your changes to that colour |
 | `s` / `S` | save the theme / save it as a new theme |
 
-The palette shows every colour your terminal supports (256 on most). Move with the arrow keys, press `d` for the terminal's default colour, or press `n` to type a colour number. The whole interface updates as you edit, so you can see the result before saving.
+The palette shows every colour your terminal supports (256 on most), 240 at a time. Move with the arrow keys, press `d` for the terminal's default colour, or press `n` to type a colour number. The whole interface updates as you edit, so you can see the result before saving.
 
 Built-in themes are never overwritten: saving changes to one asks for a new name (`my-nord`, for example). The result is saved in `config.ini` as a `[theme:NAME]` section that holds only the colours you changed.
 
@@ -130,7 +149,8 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/config.py` | loads and saves options, themes and keymap files |
 | `fx/ini.py` | updates INI files while keeping your comments |
 | `fx/fs.py` | listing, copying, moving and deleting files (no curses) |
-| `fx/preview.py` | preview pane contents |
+| `fx/preview.py` | text preview pane contents |
+| `fx/images.py` | picture decoders (Pillow, ImageMagick, built-in), scaling, colour matching, background loader (no curses) |
 
 To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method in `explorer.py`. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
 

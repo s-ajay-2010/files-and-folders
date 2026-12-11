@@ -189,9 +189,15 @@ def parse_style(spec):
 
 
 class Painter:
-    """Turns a theme into curses attributes, one colour pair per role."""
+    """Turns a theme into curses attributes.
 
-    SWATCH_BASE = 64  # colour pairs from here on are palette swatches
+    Colour pairs 1..len(ROLES) hold the theme roles. Pairs above that form a
+    shared pool for palette swatches and picture cells, recycled as needed.
+    Python's curses can only address pairs 0-255 through attributes, so the
+    pool never goes past 255."""
+
+    POOL_START = len(ROLES) + 1
+    MAX_PAIR = 255
 
     def __init__(self):
         self.has_color = curses.has_colors()
@@ -200,28 +206,12 @@ class Painter:
             curses.use_default_colors()
         self.styles = {}
         self.name = None
-        self.swatches = {}
+        self.pool = {}  # (fg, bg) -> curses attribute
 
     @property
     def colors(self):
         """How many colours the terminal can show (0 without colour)."""
         return min(256, curses.COLORS) if self.has_color else 0
-
-    def swatch(self, c):
-        """Attribute that paints a cell in colour c, or None if not possible."""
-        if not 0 <= c < self.colors:
-            return None
-        if c not in self.swatches:
-            pair = self.SWATCH_BASE + c
-            if pair >= curses.COLOR_PAIRS:
-                return None
-            fg = (0 if is_light(c) else 15) if self.colors >= 16 else (0 if is_light(c) else 7)
-            try:
-                curses.init_pair(pair, fg, c)
-            except curses.error:
-                return None
-            self.swatches[c] = curses.color_pair(pair)
-        return self.swatches[c]
 
     def apply(self, name, theme):
         self.name = name
@@ -242,6 +232,71 @@ class Painter:
                 except curses.error:
                     pass
             self.styles[role] = (attrs, has_color)
+
+    # ---------- shared colour-pair pool ----------
+    @property
+    def pool_capacity(self):
+        if not self.has_color:
+            return 0
+        return max(0, min(curses.COLOR_PAIRS - 1, self.MAX_PAIR) - self.POOL_START + 1)
+
+    def _alloc(self, fg, bg):
+        if len(self.pool) >= self.pool_capacity:
+            return None
+        pair = self.POOL_START + len(self.pool)
+        try:
+            curses.init_pair(pair, fg, bg)
+        except curses.error:
+            return None
+        attr = self.pool[(fg, bg)] = curses.color_pair(pair)
+        return attr
+
+    def prepare(self, combos):
+        """Give every (fg, bg) in combos a pair before drawing them. Recycles the
+        whole pool if needed, so call it before drawing anything else from it."""
+        combos = set(combos)
+        missing = combos - self.pool.keys()
+        if len(self.pool) + len(missing) > self.pool_capacity:
+            self.pool = {}
+            missing = combos
+        for fg, bg in missing:
+            if self._alloc(fg, bg) is None:
+                break
+
+    def pair_attr(self, fg, bg):
+        attr = self.pool.get((fg, bg))
+        if attr is None:
+            attr = self._alloc(fg, bg)
+            if attr is None:  # pool full: start over
+                self.pool = {}
+                attr = self._alloc(fg, bg)
+        return attr or 0
+
+    def swatch(self, c):
+        """Attribute that paints a cell in colour c, or None if not possible."""
+        if not 0 <= c < self.colors or not self.pool_capacity:
+            return None
+        return self.pair_attr(self.swatch_fg(c), c)
+
+    def swatch_fg(self, c):
+        """A readable text colour on top of colour c."""
+        light = is_light(c)
+        return 0 if light else (15 if self.colors >= 16 else 7)
+
+    # ---------- pictures ----------
+    def image_mode(self):
+        """'half' when pictures can be drawn, otherwise None."""
+        return "half" if self.colors and self.pool_capacity >= 16 else None
+
+    def image_budget(self):
+        """How many different (fg, bg) combinations one picture may use."""
+        return max(8, self.pool_capacity - 8)
+
+    def prepare_image(self, cells):
+        self.prepare(c for row in cells for c in row)
+
+    def image_attr(self, fg, bg):
+        return self.pool.get((fg, bg), 0)
 
     def style(self, role):
         return self.styles.get(role, (0, False))[0]

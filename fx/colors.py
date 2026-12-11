@@ -23,11 +23,14 @@ def pick_color(ui, repaint, title, current):
         repaint()
         rows = (n + cols - 1) // cols
         sh, sw = ui.size()
-        visible = max(1, min(rows, sh - 8))
+        # the colour-pair pool holds ~240 swatches, so show at most 15 rows at once
+        visible = max(1, min(rows, sh - 8, max(1, painter.pool_capacity // cols)))
         first_row = max(0, min(idx // cols - visible // 2, rows - visible))
         footer = "arrows move  Enter pick  d default  n number  Esc cancel"
         y, x, h, w = ui.centered_box(visible + 6, max(cols * 3 + 6, len(footer) + 6), title, footer)
         x0 = x + (w - cols * 3) // 2
+        shown = range(first_row * cols, min(n, (first_row + visible) * cols))
+        painter.prepare((painter.swatch_fg(i), i) for i in shown)
         for r in range(visible):
             row = first_row + r
             for c in range(cols):

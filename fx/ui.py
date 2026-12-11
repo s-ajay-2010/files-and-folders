@@ -55,18 +55,42 @@ class UI:
         self.box(y, x, h, w, title, footer)
         return y, x, h, w
 
+    def draw_cells(self, y, x, cells):
+        """Draw a picture: rows of (fg, bg) colours, one per cell, using '▀'
+        (top pixel = fg, bottom pixel = bg). Runs of equal cells go in one call."""
+        painter = self.painter
+        painter.prepare_image(cells)
+        for r, row in enumerate(cells):
+            col = 0
+            while col < len(row):
+                fg, bg = row[col]
+                end = col + 1
+                while end < len(row) and row[end] == (fg, bg):
+                    end += 1
+                char = " " if fg == bg else "▀"
+                self.put(y + r, x + col, char * (end - col), painter.image_attr(fg, bg))
+                col = end
+
     def message(self, text, error=False):
         h, _ = self.size()
         self.put(h - 1, 0, text, self.style("error" if error else "message"))
 
     # ---------- input ----------
-    def read_key(self):
-        """Returns (raw, name). name is 'resize' after a terminal resize."""
+    def read_key(self, timeout_ms=None):
+        """Returns (raw, name). name is 'resize' after a terminal resize.
+
+        With timeout_ms, returns (None, None) if no key arrives in time
+        (used to redraw while a picture loads)."""
         while True:
+            self.scr.timeout(-1 if timeout_ms is None else timeout_ms)
             try:
                 raw = self.scr.get_wch()
             except curses.error:
+                if timeout_ms is not None:
+                    return None, None
                 continue
+            finally:
+                self.scr.timeout(-1)
             name = key_name(raw)
             if name == "resize":
                 curses.update_lines_cols()

@@ -10,6 +10,7 @@ import time
 
 from . import fs
 from .fs import SORT_MODES, human_size
+from .images import ImageLoader, is_image
 from .keys import display_key
 from .preview import PreviewCache
 from .view import View
@@ -33,6 +34,7 @@ class Explorer(View):
         self.clip_op = None
         self.remember = {}  # directory -> last selected name
         self.preview = PreviewCache()
+        self.images = ImageLoader()
         if cfg.warnings:
             more = f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""
             self.error(cfg.warnings[0] + more)
@@ -170,9 +172,61 @@ class Explorer(View):
         for y in range(1, 1 + lh):
             ui.put(y, list_w, "│", ui.style("border"))
         cur = self.current()
-        if cur:
+        if cur and self.can_show_picture(cur):
+            self.draw_picture(cur, 1, px, w - px - 1, lh)
+        elif cur:
             for row, (text, role) in enumerate(self.preview.get(cur, lh, self.show_hidden)):
                 ui.put(1 + row, px, text, ui.style(role), maxw=w - px - 1)
+
+    # ---------- pictures ----------
+    def can_show_picture(self, entry):
+        return (self.cfg.image_previews and not entry.is_dir and not entry.broken
+                and is_image(entry.name) and self.ui.painter.image_mode() is not None)
+
+    def draw_picture(self, entry, y, x, cols, rows, center=False):
+        """An info line, then the picture below it (decoded in the background)."""
+        ui = self.ui
+        if cols < 2 or rows < 2:
+            return
+        result = self.images.request(entry.path, entry.mtime, cols, rows - 1,
+                                     ui.painter.colors, ui.painter.image_budget())
+        if result is None:
+            ui.put(y, x, "loading picture…", ui.style("dim"), maxw=cols)
+        elif result.error:
+            ui.put(y, x, f"no preview: {result.error}", ui.style("dim"), maxw=cols)
+            ui.put(y + 1, x, human_size(entry.size), ui.style("dim"), maxw=cols)
+        else:
+            info = f"{result.info}  ·  {human_size(entry.size)}"
+            ui.put(y, x + (max(0, (cols - len(info)) // 2) if center else 0), info, ui.style("dim"), maxw=cols)
+            width = len(result.cells[0]) if result.cells else 0
+            left = x + (max(0, (cols - width) // 2) if center else 0)
+            ui.draw_cells(y + 1, left, result.cells)
+
+    def view_picture(self, entry):
+        """Full-screen picture view. ←/→ (or j/k, Space) step through the
+        pictures in this directory; any other key goes back."""
+        pics = [e for e in self.entries if not e.is_dir and is_image(e.name)]
+        index = next((i for i, e in enumerate(pics) if e.path == entry.path), 0)
+        ui = self.ui
+        while True:
+            pic = pics[index]
+            ui.scr.erase()
+            h, w = ui.size()
+            ui.bar(0, f" {pic.name}   ({index + 1}/{len(pics)})", "header")
+            self.draw_picture(pic, 2, 0, w, h - 3, center=True)
+            ui.bar(h - 1, " ←/→ previous / next picture    any other key: back", "status")
+            ui.scr.refresh()
+            _, name = ui.read_key(150 if self.images.busy else None)
+            if name in (None, "resize"):
+                continue
+            own = self.cfg.keymap.action(name)
+            if name in ("right", "l", "space", "pgdn") or own == "down":
+                index = (index + 1) % len(pics)
+            elif name in ("left", "h", "backspace", "pgup") or own == "up":
+                index = (index - 1) % len(pics)
+            else:
+                break
+        self.load(select=pics[index].name)
 
     def draw_status(self, h, w):
         cur = self.current()
@@ -230,6 +284,8 @@ class Explorer(View):
         e = self.current()
         if e and e.is_dir:
             self.chdir(e.path)
+        elif e and self.can_show_picture(e):
+            self.view_picture(e)
         elif e:
             self.edit(e.path)
 

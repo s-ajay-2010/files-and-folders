@@ -40,6 +40,7 @@ class Config:
         self.keymap_name = opts.get("keymap", "vim").strip()
         self.show_hidden = self._bool(opts, "show_hidden", False)
         self.welcome = self._bool(opts, "welcome", False)
+        self.image_previews = self._bool(opts, "image_previews", True)
 
         self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
         self.theme_parents = {}  # custom theme -> the theme it inherits from
@@ -204,6 +205,8 @@ def default_config_text():
            "; keymap: vim, classic, or a file saved in keymaps/NAME.ini",
            "keymap = vim",
            "show_hidden = no",
+           "; show pictures in the preview pane (uses Pillow or ImageMagick if installed)",
+           "image_previews = yes",
            "; show the welcome screen every time fx starts",
            "welcome = no", "",
            "; Extra keybindings on top of the keymap: action = key, key, ...",

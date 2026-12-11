@@ -133,7 +133,8 @@ class Shell:
         while True:
             self.draw()
             try:
-                raw, name = self.ui.read_key()
+                # poll while a picture decodes, so it appears as soon as it's ready
+                raw, name = self.ui.read_key(150 if self.explorer.images.busy else None)
             except KeyboardInterrupt:
                 return
             if name in ("resize", None):
