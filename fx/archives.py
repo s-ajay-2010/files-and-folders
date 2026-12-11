@@ -341,3 +341,79 @@ class MemberCache:
         os.chmod(tmp, 0o400)  # a read-only copy: edits would be lost anyway
         os.replace(tmp, dest)
         return dest
+
+
+# ---------------------------------------------------------------------------
+# Creating archives
+# ---------------------------------------------------------------------------
+
+CREATE_FORMATS = {".zip": None, ".tar": "w", ".tar.gz": "w:gz", ".tgz": "w:gz",
+                  ".tar.bz2": "w:bz2", ".tar.xz": "w:xz", ".txz": "w:xz"}
+if zstd:
+    CREATE_FORMATS[".tar.zst"] = "w:zst"
+
+
+def create_format(name):
+    """The extension of name that fx can create, or None."""
+    ext = _ext(name)
+    return ext if ext in CREATE_FORMATS else None
+
+
+class _Counting:
+    """A file wrapper that reports progress to a job and stops when cancelled."""
+
+    def __init__(self, f, job):
+        self.f, self.job = f, job
+
+    def read(self, n=-1):
+        self.job.check()
+        data = self.f.read(n if n and n > 0 else 1024 * 1024)
+        self.job.done_bytes += len(data)
+        return data
+
+
+def create(paths, dest, job):
+    """Pack paths (files or folders) into dest; the format comes from its extension."""
+    fmt = create_format(os.path.basename(dest))
+    if fmt is None:
+        raise ArchiveError("unknown archive type")
+    items = []  # (path on disk, name in archive)
+    for p in paths:
+        base = os.path.dirname(os.path.abspath(p))
+        items.append((p, os.path.relpath(p, base)))
+        if os.path.isdir(p) and not os.path.islink(p):
+            for root, dirs, files in os.walk(p):
+                dirs.sort()
+                for d in dirs:
+                    full = os.path.join(root, d)
+                    items.append((full, os.path.relpath(full, base)))
+                for f in sorted(files):
+                    full = os.path.join(root, f)
+                    items.append((full, os.path.relpath(full, base)))
+    if fmt == ".zip":
+        with zipfile.ZipFile(dest, "x", zipfile.ZIP_DEFLATED) as z:
+            for path, arc in items:
+                job.check()
+                if os.path.islink(path):
+                    continue
+                info = zipfile.ZipInfo.from_file(path, arc)
+                if info.is_dir():
+                    z.writestr(info, b"")
+                    continue
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with open(path, "rb") as src, z.open(info, "w") as out:
+                    reader = _Counting(src, job)
+                    while chunk := reader.read():
+                        out.write(chunk)
+                job.done_files += 1
+    else:
+        with tarfile.open(dest, "x" + CREATE_FORMATS[fmt][1:] if CREATE_FORMATS[fmt] != "w" else "x") as t:
+            for path, arc in items:
+                job.check()
+                ti = t.gettarinfo(path, arc)
+                if ti.isreg():
+                    with open(path, "rb") as src:
+                        t.addfile(ti, _Counting(src, job))
+                    job.done_files += 1
+                else:
+                    t.addfile(ti)
