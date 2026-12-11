@@ -48,7 +48,7 @@ quit   = Z, ctrl-q
 shell  = none           ; unbind
 ```
 
-Key names: any single character (case matters), `ctrl-a`…`ctrl-z`, `enter`, `esc`, `space`, `tab`, `shift-tab`, `backspace`, `del`, `ins`, `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `f1`…`f12`, `comma`. The help screen (`?`) shows the bindings in effect.
+Key names: any single character (case matters), `ctrl-a`…`ctrl-z`, `enter`, `esc`, `space`, `tab`, `shift-tab`, `backspace`, `del`, `ins`, `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `f1`…`f12`, `comma`, `semicolon`. Comments start with `;`, either on their own line or after a value. The help screen (`?`) shows the bindings in effect.
 
 ### Colour themes
 
@@ -64,7 +64,7 @@ cursor  = underline        ; attributes only: added on top of the row's colours
 header  = bold black on bright-cyan
 ```
 
-A style is `[bold|dim|underline|reverse|italic] [FG] [on BG]`. A colour is `default`, a name (`red`, `bright-blue`, …) or a number from 0 to 255. On a terminal with only 8 colours, numbered colours fall back to the closest basic colour.
+A style is `[bold|dim|underline|reverse|italic] [FG] [on BG]`. A colour is `default`, a name (`red`, `bright-blue`, …) or a number from 0 to 255. On a terminal with only 8 colours, numbered colours fall back to one of the 8 basic colours (number mod 8), so they may not match.
 Roles: `header`, `status`, `text`, `dir`, `exec`, `link`, `broken`, `marked`, `cursor`, `dim`, `border`, `message`, `error`.
 
 If the config has a mistake, fx shows a warning at startup and carries on.

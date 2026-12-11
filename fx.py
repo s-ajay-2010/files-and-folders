@@ -72,7 +72,8 @@ SPECIAL_KEYS = {
 }
 SPECIAL_KEYS.update({curses.KEY_F0 + i: f"f{i}" for i in range(1, 13)})
 CHAR_NAMES = {"\n": "enter", "\r": "enter", " ": "space", "\x1b": "esc",
-              "\x7f": "backspace", "\b": "backspace", "\t": "tab", ",": "comma"}
+              "\x7f": "backspace", "\b": "backspace", "\t": "tab", ",": "comma",
+              ";": "semicolon"}
 NAMED_KEYS = set(SPECIAL_KEYS.values()) | set(CHAR_NAMES.values())
 
 
@@ -237,7 +238,8 @@ class Config:
         self.keymap = {}  # key name -> action
         user_keys = {}
 
-        cp = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+        cp = configparser.ConfigParser(delimiters=("=",), interpolation=None,
+                                       inline_comment_prefixes=(";",))
         cp.optionxform = str  # keep case
         if os.path.exists(self.path):
             try:
@@ -343,8 +345,8 @@ def dump_config():
     out = ["# fx config - save as " + config_path(), "",
            "[options]", "theme = default", "show_hidden = no", "",
            "# Keybindings: action = key, key, ...",
-           "# Keys: single characters (case-sensitive), ctrl-<letter>, comma,",
-           "#   " + ", ".join(sorted(NAMED_KEYS - {"comma"})),
+           "# Keys: single characters (case-sensitive), ctrl-<letter>, comma, semicolon,",
+           "#   " + ", ".join(sorted(NAMED_KEYS - {"comma", "semicolon"})),
            "# Setting an action replaces its default keys. Use 'none' to unbind.",
            "[keys]"]
     w = max(len(a) for a, _, _ in ACTIONS)
