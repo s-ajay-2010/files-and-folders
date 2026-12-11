@@ -1,0 +1,59 @@
+"""Command line entry point: parse arguments, then welcome screen, then explorer."""
+
+import argparse
+import curses
+import os
+import sys
+
+from .config import Config, default_config_text, default_path
+from .explorer import Explorer
+from .themes import Painter
+from .ui import UI
+from .welcome import Welcome
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="fx", description="A small terminal file explorer.")
+    p.add_argument("directory", nargs="?", default=".", help="where to start (default: here)")
+    p.add_argument("--config", metavar="FILE",
+                   help=f"config file to use (default: {default_path()}); "
+                        "keymaps are kept in a keymaps/ folder next to it")
+    p.add_argument("--welcome", action="store_true", help="show the welcome / setup screen")
+    p.add_argument("--choosedir", metavar="FILE",
+                   help="on quit, write the last directory to FILE (for a shell cd wrapper)")
+    p.add_argument("--dump-config", action="store_true",
+                   help="print a commented config file to start from, then exit")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.dump_config:
+        print(default_config_text())
+        return 0
+    if not os.path.isdir(args.directory):
+        print(f"fx: not a directory: {args.directory}", file=sys.stderr)
+        return 1
+
+    cfg = Config(args.config)
+    os.environ.setdefault("ESCDELAY", "25")  # make Esc respond quickly
+
+    def run(scr):
+        painter = Painter()
+        painter.apply(cfg.theme, cfg.themes[cfg.theme])
+        ui = UI(scr, painter)
+        if args.welcome or cfg.first_run or cfg.welcome:
+            if not Welcome(ui, cfg).run():
+                return None
+        explorer = Explorer(ui, cfg, args.directory)
+        explorer.run()
+        return explorer.cwd
+
+    try:
+        last_dir = curses.wrapper(run)
+    except KeyboardInterrupt:
+        return 130
+    if args.choosedir and last_dir:
+        with open(args.choosedir, "w") as f:
+            f.write(last_dir)
+    return 0

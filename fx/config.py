@@ -1,0 +1,193 @@
+"""Loading and saving fx settings, themes and keymap files.
+
+Layout (default ~/.config/fx, or the folder holding --config):
+  config.ini           [options], optional [keys] overrides, [theme:NAME] sections
+  keymaps/NAME.ini     a saved keymap: [keymap] base = vim|classic, [keys] overrides
+"""
+
+import os
+import re
+
+from . import ini
+from .keys import ACTIONS, ACTION_NAMES, NAMED_KEYS, PRESETS, Keymap, normalize_key
+from .themes import BUILTIN_THEMES, ROLES, parse_style
+
+KEYMAP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,40}")
+
+
+def default_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "fx", "config.ini")
+
+
+def _yes_no(v):
+    return "yes" if v else "no"
+
+
+class Config:
+    def __init__(self, path=None):
+        self.path = os.path.abspath(os.path.expanduser(path or default_path()))
+        self.keymap_dir = os.path.join(os.path.dirname(self.path), "keymaps")
+        self.first_run = not os.path.exists(self.path)
+        self.warnings = []
+        self.load()
+
+    # ---------- loading ----------
+    def load(self):
+        cp = ini.read(self.path, self.warnings)
+        opts = cp["options"] if cp.has_section("options") else {}
+        self.theme = opts.get("theme", "default").strip()
+        self.keymap_name = opts.get("keymap", "vim").strip()
+        self.show_hidden = self._bool(opts, "show_hidden", False)
+        self.welcome = self._bool(opts, "welcome", False)
+
+        self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
+        for section in cp.sections():
+            if section.startswith("theme:"):
+                self._load_theme(section[6:].strip(), cp[section])
+        if self.theme not in self.themes:
+            self.warnings.append(f"config: unknown theme '{self.theme}'")
+            self.theme = "default"
+
+        self.keymap = self.load_keymap(self.keymap_name)
+        # [keys] in config.ini is applied on top of the chosen keymap
+        self.inline_keys = cp.has_section("keys") and bool(cp["keys"])
+        if self.inline_keys:
+            for action, keys in self._parse_keys(cp["keys"], "config").items():
+                self.keymap.set_keys(action, keys)
+
+    def _bool(self, opts, key, default):
+        val = str(opts.get(key, _yes_no(default))).strip().lower()
+        if val in ("yes", "true", "on", "1"):
+            return True
+        if val in ("no", "false", "off", "0"):
+            return False
+        self.warnings.append(f"config: {key} must be yes or no")
+        return default
+
+    def _load_theme(self, name, sec):
+        parent = sec.get("inherit", "default").strip()
+        theme = dict(self.themes.get(parent, BUILTIN_THEMES["default"]))
+        for role, spec in sec.items():
+            if role == "inherit":
+                continue
+            if role not in ROLES:
+                self.warnings.append(f"theme {name}: unknown role '{role}'")
+                continue
+            try:
+                parse_style(spec)
+                theme[role] = spec
+            except ValueError as e:
+                self.warnings.append(f"theme {name}.{role}: {e}")
+        self.themes[name] = theme
+
+    def _parse_keys(self, section, where):
+        result = {}
+        for action, value in section.items():
+            if action not in ACTION_NAMES:
+                self.warnings.append(f"{where}: unknown action '{action}'")
+                continue
+            keys = []
+            if value.strip().lower() != "none":
+                for part in value.split(","):
+                    k = normalize_key(part)
+                    if k is None:
+                        self.warnings.append(f"{where}: bad key '{part.strip()}' for {action}")
+                    else:
+                        keys.append(k)
+            result[action] = keys
+        return result
+
+    # ---------- keymaps ----------
+    def keymap_file(self, name):
+        return os.path.join(self.keymap_dir, name + ".ini")
+
+    def keymap_names(self):
+        names = list(PRESETS)
+        try:
+            files = sorted(f[:-4] for f in os.listdir(self.keymap_dir) if f.endswith(".ini"))
+        except OSError:
+            files = []
+        return names + [f for f in files if f not in PRESETS]
+
+    @staticmethod
+    def is_builtin(name):
+        return name in PRESETS
+
+    def load_keymap(self, name):
+        if self.is_builtin(name):
+            return Keymap(name)
+        path = self.keymap_file(name)
+        if not os.path.exists(path):
+            self.warnings.append(f"keymap '{name}' not found, using vim")
+            self.keymap_name = "vim"
+            return Keymap("vim")
+        cp = ini.read(path, self.warnings)
+        base = cp.get("keymap", "base", fallback="vim").strip()
+        if base not in PRESETS:
+            self.warnings.append(f"keymap {name}: unknown base '{base}', using vim")
+            base = "vim"
+        overrides = self._parse_keys(cp["keys"], f"keymap {name}") if cp.has_section("keys") else {}
+        return Keymap(base, overrides)
+
+    def save_keymap(self, name, keymap):
+        """Write keymap to keymaps/NAME.ini and make it the active keymap."""
+        if not KEYMAP_NAME_RE.fullmatch(name):
+            raise ValueError("use letters, digits, '-', '_' or '.'")
+        if self.is_builtin(name):
+            raise ValueError(f"'{name}' is a built-in keymap, pick another name")
+        lines = [f"# fx keymap '{name}'. Keys not listed come from the '{keymap.base}' preset.",
+                 "[keymap]", f"base = {keymap.base}", "", "[keys]"]
+        for action, keys in keymap.diff().items():
+            lines.append(f"{action} = {', '.join(keys) if keys else 'none'}")
+        os.makedirs(self.keymap_dir, exist_ok=True)
+        with open(self.keymap_file(name), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        self.use_keymap(name, keymap)
+
+    def use_keymap(self, name, keymap=None):
+        """Make a keymap active and record it in config.ini."""
+        self.keymap_name = name
+        self.keymap = keymap.copy() if keymap else self.load_keymap(name)
+        self.save_options(keymap=name)
+        if self.inline_keys:
+            # the chosen keymap now holds everything; stale overrides would fight it
+            ini.update(self.path, "keys", drop=True)
+            self.inline_keys = False
+
+    # ---------- saving ----------
+    def save_options(self, **values):
+        """Set keys under [options] in config.ini (OSError propagates)."""
+        out = {k: (_yes_no(v) if isinstance(v, bool) else v) for k, v in values.items()}
+        ini.update(self.path, "options", out)
+        self.first_run = False
+        for k, v in values.items():
+            setattr(self, "keymap_name" if k == "keymap" else k, v)
+
+
+def default_config_text():
+    out = [f"# fx config - save as {default_path()}", "",
+           "[options]",
+           "; colour theme: built-in or a [theme:NAME] below",
+           "theme = default",
+           "; keymap: vim, classic, or a file saved in keymaps/NAME.ini",
+           "keymap = vim",
+           "show_hidden = no",
+           "; show the welcome screen every time fx starts",
+           "welcome = no", "",
+           "; Extra keybindings on top of the keymap: action = key, key, ...",
+           "; Keys: single characters (case-sensitive), ctrl-<letter>, comma, semicolon,",
+           ";   " + ", ".join(sorted(NAMED_KEYS - {"comma", "semicolon"})),
+           "; Setting an action replaces its keys. Use 'none' to unbind.",
+           "; Easier: press the help key in fx and rebind keys there.",
+           "[keys]"]
+    for action, desc, _ in ACTIONS:
+        out.append(f"; {action} = {', '.join(PRESETS['vim'][action])}    ({desc})")
+    out += ["", "; Custom themes: [theme:NAME]. 'inherit' picks a theme to start from.",
+            "; Style: [bold|dim|underline|reverse|italic] [FG] [on BG]",
+            "; Colours: default, black, red, green, yellow, blue, magenta, cyan, white,",
+            ";   bright-<color>, or 0-255. Built-in themes: " + ", ".join(BUILTIN_THEMES),
+            "[theme:mine]", "inherit = default"]
+    for role, spec in BUILTIN_THEMES["default"].items():
+        out.append(f"{role} = {spec}    ; {ROLES[role]}")
+    return "\n".join(out)

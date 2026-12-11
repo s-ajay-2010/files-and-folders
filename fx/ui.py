@@ -1,0 +1,194 @@
+"""Shared curses helpers: safe drawing, boxes, prompts and key capture."""
+
+import curses
+
+from .keys import display_key, key_name
+
+
+class UI:
+    def __init__(self, scr, painter):
+        self.scr = scr
+        self.painter = painter
+        curses.curs_set(0)
+
+    # ---------- basics ----------
+    def size(self):
+        return self.scr.getmaxyx()
+
+    def style(self, role):
+        return self.painter.style(role)
+
+    def put(self, y, x, s, attr=0, maxw=None):
+        """addstr that clips to the screen and never raises."""
+        h, w = self.size()
+        if y < 0 or y >= h or x < 0 or x >= w:
+            return
+        limit = (w - x) if maxw is None else min(maxw, w - x)
+        if y == h - 1:
+            limit = min(limit, w - x - 1)  # writing the last cell can error
+        if limit <= 0:
+            return
+        s = "".join(c if c.isprintable() else "?" for c in s)[:limit]
+        try:
+            self.scr.addstr(y, x, s, attr)
+        except curses.error:
+            pass
+
+    def bar(self, y, text, role):
+        """A full-width row, e.g. a header or status bar."""
+        _, w = self.size()
+        self.put(y, 0, text.ljust(w), self.style(role))
+
+    def box(self, y, x, h, w, title="", footer=""):
+        b = self.style("border")
+        self.put(y, x, "┌" + (f" {title} " if title else "").center(w - 2, "─") + "┐", b)
+        for r in range(1, h - 1):
+            self.put(y + r, x, "│", b)
+            self.put(y + r, x + 1, " " * (w - 2))
+            self.put(y + r, x + w - 1, "│", b)
+        self.put(y + h - 1, x, "└" + (f" {footer} " if footer else "").center(w - 2, "─") + "┘", b)
+
+    def centered_box(self, h, w, title="", footer=""):
+        sh, sw = self.size()
+        w, h = min(w, sw - 2), min(h, sh - 2)
+        y, x = max(0, (sh - h) // 2), max(0, (sw - w) // 2)
+        self.box(y, x, h, w, title, footer)
+        return y, x, h, w
+
+    def message(self, text, error=False):
+        h, _ = self.size()
+        self.put(h - 1, 0, text, self.style("error" if error else "message"))
+
+    # ---------- input ----------
+    def read_key(self):
+        """Returns (raw, name). name is 'resize' after a terminal resize."""
+        while True:
+            try:
+                raw = self.scr.get_wch()
+            except curses.error:
+                continue
+            name = key_name(raw)
+            if name == "resize":
+                curses.update_lines_cols()
+            return raw, name
+
+    def prompt(self, label, initial=""):
+        """Single-line input on the bottom row. Returns None on Esc."""
+        buf = list(initial)
+        pos = len(buf)
+        curses.curs_set(1)
+        try:
+            while True:
+                h, w = self.size()
+                text = "".join(buf)
+                start = max(0, len(label) + pos - (w - 2))
+                self.scr.move(h - 1, 0)
+                self.scr.clrtoeol()
+                self.put(h - 1, 0, (label + text)[start:], self.style("message"))
+                self.scr.move(h - 1, min(w - 2, len(label) + pos - start))
+                self.scr.refresh()
+                ch, name = self.read_key()
+                if name == "enter":
+                    return text
+                if name == "esc":
+                    return None
+                if name == "backspace":
+                    if pos > 0:
+                        del buf[pos - 1]
+                        pos -= 1
+                elif name == "del":
+                    if pos < len(buf):
+                        del buf[pos]
+                elif name == "left":
+                    pos = max(0, pos - 1)
+                elif name == "right":
+                    pos = min(len(buf), pos + 1)
+                elif name in ("home", "ctrl-a"):
+                    pos = 0
+                elif name in ("end", "ctrl-e"):
+                    pos = len(buf)
+                elif name == "ctrl-u":
+                    buf, pos = buf[pos:], 0
+                elif isinstance(ch, str) and ch.isprintable():
+                    buf.insert(pos, ch)
+                    pos += 1
+        finally:
+            curses.curs_set(0)
+
+    def confirm(self, question):
+        ans = self.prompt(f"{question} [y/N] ")
+        return ans is not None and ans.strip().lower() in ("y", "yes")
+
+    def capture_key(self, title, lines):
+        """Show a box and wait for one key. Returns its name, or None if cancelled.
+
+        Esc cancels; pressing Esc a second time binds Esc itself."""
+        width = max(44, max(len(l) for l in lines) + 6)
+        while True:
+            y, x, h, w = self.centered_box(len(lines) + 5, width, title, "Esc cancels")
+            for i, line in enumerate(lines):
+                self.put(y + 2 + i, x + 3, line, self.style("text"), maxw=w - 6)
+            self.scr.refresh()
+            _, name = self.read_key()
+            if name == "resize":
+                return "resize"
+            if name is None:
+                return "unsupported"
+            if name != "esc":
+                return name
+            y, x, h, w = self.centered_box(5, width, title)
+            self.put(y + 2, x + 3, "Press Esc again to use Esc, any other key to cancel",
+                     self.style("text"), maxw=w - 6)
+            self.scr.refresh()
+            _, again = self.read_key()
+            return "esc" if again == "esc" else None
+
+    def ask_choice(self, title, lines, choices):
+        """Box with a question; returns the key name pressed if in choices, else None."""
+        width = max(44, max(len(l) for l in lines) + 6)
+        y, x, h, w = self.centered_box(len(lines) + 4, width, title)
+        for i, line in enumerate(lines):
+            self.put(y + 2 + i, x + 3, line, self.style("text"), maxw=w - 6)
+        self.scr.refresh()
+        _, name = self.read_key()
+        return name if name in choices else None
+
+    def popup_list(self, title, items, index=0, on_move=None, redraw=None):
+        """A list in a box. j/k or arrows move, Enter picks, Esc cancels.
+
+        on_move(i) runs whenever the highlight changes; redraw() repaints
+        whatever is behind the box. Returns the chosen index or None."""
+        if not items:
+            return None
+        while True:
+            if redraw:
+                redraw()
+            sh, _ = self.size()
+            rows = min(len(items), max(1, sh - 6))
+            y, x, h, w = self.centered_box(rows + 2, max(len(t) for t in items) + 8,
+                                           title, "Enter / Esc")
+            first = max(0, min(index - rows + 1, len(items) - rows))
+            first = min(first, index)
+            for r in range(rows):
+                i = first + r
+                attr = self.style("text")
+                if i == index:
+                    attr = self.painter.cursor(attr)
+                self.put(y + 1 + r, x + 1, f" {items[i]}".ljust(w - 2), attr, maxw=w - 2)
+            self.scr.refresh()
+            _, name = self.read_key()
+            if name == "enter":
+                return index
+            if name in ("esc", "q"):
+                return None
+            moved = False
+            if name in ("down", "j", "tab"):
+                index, moved = (index + 1) % len(items), True
+            elif name in ("up", "k", "shift-tab"):
+                index, moved = (index - 1) % len(items), True
+            if moved and on_move:
+                on_move(index)
+
+
+def keys_label(keys, empty="(none)"):
+    return "  ".join(display_key(k) for k in keys) if keys else empty

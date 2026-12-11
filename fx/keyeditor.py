@@ -1,0 +1,295 @@
+"""Help screen that lists every shortcut and lets the user rebind them.
+
+Rebinding captures the real keystroke, so there is no key syntax to learn.
+Changes are made on a copy of the keymap and only take effect once saved
+to a keymap file (keymaps/NAME.ini)."""
+
+import os
+
+from .keys import ACTIONS, DESCRIPTIONS, Keymap, display_key
+from .ui import keys_label
+
+HINTS = [
+    "↑↓ move   Enter rebind   a add key   d remove key   u reset key",
+    "s save   S save as   l load keymap   R reset all   Esc close",
+]
+
+# keys the editor itself uses; the user's own up/down/help/quit keys work too
+EDITOR_KEYS = {
+    "down": "down", "j": "down", "up": "up", "k": "up",
+    "pgdn": "page_down", "pgup": "page_up", "home": "top", "g": "top",
+    "end": "bottom", "G": "bottom", "enter": "rebind", "a": "add",
+    "d": "remove", "del": "remove", "u": "reset", "R": "reset_all",
+    "s": "save", "S": "save_as", "l": "load", "esc": "close", "q": "close",
+}
+
+
+class KeyEditor:
+    def __init__(self, ui, cfg, title="Help & keybindings"):
+        self.ui = ui
+        self.cfg = cfg
+        self.title = title
+        self.km = cfg.keymap.copy()
+        self.saved = cfg.keymap.copy()
+        self.rows = self._build_rows()
+        self.cursor = next(i for i, r in enumerate(self.rows) if r[0] == "action")
+        self.top = 0
+        self.msg, self.msg_err = "", False
+
+    def _build_rows(self):
+        rows, group = [], None
+        for action, _, g in ACTIONS:
+            if g != group:
+                if rows:
+                    rows.append(("blank", ""))
+                rows.append(("group", g))
+                group = g
+            rows.append(("action", action))
+        return rows
+
+    @property
+    def action(self):
+        return self.rows[self.cursor][1]
+
+    @property
+    def dirty(self):
+        return self.km != self.saved
+
+    def info(self, text):
+        self.msg, self.msg_err = text, False
+
+    def error(self, text):
+        self.msg, self.msg_err = text, True
+
+    # ---------- drawing ----------
+    def body_height(self):
+        h, _ = self.ui.size()
+        return max(1, h - 5)
+
+    def draw(self):
+        ui = self.ui
+        ui.scr.erase()
+        h, w = ui.size()
+        name = self.cfg.keymap_name
+        kind = "built-in" if self.cfg.is_builtin(name) else f"keymaps/{name}.ini"
+        ui.bar(0, f" {self.title} — keymap: {name} ({kind})" + ("  [modified]" if self.dirty else ""), "header")
+
+        bh = self.body_height()
+        if self.cursor < self.top:
+            self.top = self.cursor
+        elif self.cursor >= self.top + bh:
+            self.top = self.cursor - bh + 1
+        if self.cursor - 1 >= 0 and self.rows[self.cursor - 1][0] == "group" and self.cursor - 1 < self.top:
+            self.top = self.cursor - 1  # keep the group title in view
+        desc_w = min(36, max(20, w // 2 - 4))
+        for r in range(bh):
+            i = self.top + r
+            if i >= len(self.rows):
+                break
+            kind_, value = self.rows[i]
+            y = 2 + r
+            if kind_ == "group":
+                ui.put(y, 2, value, ui.style("dir"))
+            elif kind_ == "action":
+                keys = self.km.keys_for(value)
+                changed = keys != self.saved.keys_for(value)
+                label = keys_label(keys, "(unbound)")
+                line = f"  {DESCRIPTIONS[value].ljust(desc_w)} {label}"
+                if i == self.cursor:
+                    ui.put(y, 2, line.ljust(w - 4), ui.painter.cursor(ui.style("text")), maxw=w - 4)
+                else:
+                    ui.put(y, 2, f"  {DESCRIPTIONS[value]}", ui.style("text"), maxw=desc_w + 2)
+                    role = "error" if not keys else ("marked" if changed else "text")
+                    ui.put(y, 5 + desc_w, label, ui.style(role), maxw=w - desc_w - 6)
+        for i, hint in enumerate(HINTS):
+            ui.bar(h - 3 + i, " " + hint, "status")
+        if self.msg:
+            ui.message(self.msg, self.msg_err)
+        ui.scr.refresh()
+
+    # ---------- loop ----------
+    def run(self):
+        while True:
+            self.draw()
+            _, name = self.ui.read_key()
+            if name == "resize" or name is None:
+                continue
+            self.msg = ""
+            cmd = EDITOR_KEYS.get(name)
+            if cmd is None:
+                own = self.cfg.keymap.action(name)  # the user's own keys
+                cmd = {"down": "down", "up": "up", "help": "close", "quit": "close"}.get(own)
+            if cmd == "close":
+                if self.close():
+                    return
+            elif cmd:
+                getattr(self, "cmd_" + cmd)()
+
+    def move(self, step):
+        i = self.cursor
+        while True:
+            i += step
+            if i < 0 or i >= len(self.rows):
+                return
+            if self.rows[i][0] == "action":
+                self.cursor = i
+                return
+
+    def jump(self, step):
+        for _ in range(self.body_height()):
+            self.move(step)
+
+    # ---------- commands ----------
+    def cmd_down(self):
+        self.move(1)
+
+    def cmd_up(self):
+        self.move(-1)
+
+    def cmd_page_down(self):
+        self.jump(1)
+
+    def cmd_page_up(self):
+        self.jump(-1)
+
+    def cmd_top(self):
+        self.cursor = 0
+        if self.rows[0][0] != "action":
+            self.move(1)
+
+    def cmd_bottom(self):
+        self.cursor = len(self.rows) - 1
+
+    def cmd_rebind(self):
+        self._capture_and_bind(replace=True)
+
+    def cmd_add(self):
+        self._capture_and_bind(replace=False)
+
+    def _capture_and_bind(self, replace):
+        a = self.action
+        desc = DESCRIPTIONS[a]
+        lines = [f"Press the key for: {desc}",
+                 f"Current: {keys_label(self.km.keys_for(a))}",
+                 "It will replace the current keys." if replace else "It will be added to the current keys."]
+        while True:
+            self.draw()
+            k = self.ui.capture_key("Rebind" if replace else "Add key", lines)
+            if k != "resize":
+                break
+        if k is None:
+            self.info("Cancelled")
+            return
+        if k == "unsupported":
+            self.error("fx can't use that key; try another")
+            return
+        owner = self.km.action(k)
+        if owner and owner != a:
+            self.draw()
+            ans = self.ui.ask_choice("Key in use", [
+                f"{display_key(k)} is used by: {DESCRIPTIONS[owner]}",
+                f"Move it to: {desc}?   y = yes, any other key = no"], ("y", "Y"))
+            if not ans:
+                self.info("Cancelled")
+                return
+        if replace:
+            self.km.set_keys(a, [k])
+        else:
+            self.km.add_key(a, k)
+        extra = f" (removed from {DESCRIPTIONS[owner]})" if owner and owner != a else ""
+        self.info(f"{desc}: {keys_label(self.km.keys_for(a))}{extra}")
+
+    def cmd_remove(self):
+        a = self.action
+        keys = self.km.keys_for(a)
+        if not keys:
+            self.error("No keys to remove")
+            return
+        if len(keys) == 1:
+            k = keys[0]
+        else:
+            self.draw()
+            k = self.ui.capture_key("Remove key", [f"Which key should {DESCRIPTIONS[a]} lose?",
+                                                   f"Press one of: {keys_label(keys)}"])
+            if k not in keys:
+                self.info("Cancelled" if k in (None, "resize") else f"{display_key(k)} isn't bound here")
+                return
+        self.km.remove_key(a, k)
+        self.info(f"Removed {display_key(k)} from {DESCRIPTIONS[a]}")
+
+    def cmd_reset(self):
+        self.km.reset(self.action)
+        self.info(f"{DESCRIPTIONS[self.action]}: back to the {self.km.base} default")
+
+    def cmd_reset_all(self):
+        self.draw()
+        if self.ui.confirm(f"Reset every key to the {self.km.base} preset?"):
+            self.km = Keymap(self.km.base)
+            self.info(f"All keys reset to {self.km.base}; press s to save")
+
+    def cmd_save(self):
+        self.save(ask_name=False)
+
+    def cmd_save_as(self):
+        self.save(ask_name=True)
+
+    def save(self, ask_name):
+        missing = self.km.missing_essentials()
+        if missing:
+            self.error("Bind a key to " + " and ".join(DESCRIPTIONS[a] for a in missing) + " first")
+            return False
+        name = self.cfg.keymap_name
+        if ask_name or self.cfg.is_builtin(name):
+            default = "my-keys" if self.cfg.is_builtin(name) else name
+            self.draw()
+            name = self.ui.prompt("Save keymap as (keymaps/NAME.ini): ", default)
+            if not name:
+                self.info("Not saved")
+                return False
+            name = name.strip()
+            if (name != self.cfg.keymap_name and os.path.exists(self.cfg.keymap_file(name))
+                    and not self.ui.confirm(f"keymaps/{name}.ini exists. Overwrite?")):
+                self.info("Not saved")
+                return False
+        try:
+            self.cfg.save_keymap(name, self.km)
+        except (ValueError, OSError) as e:
+            self.error(f"Not saved: {getattr(e, 'strerror', None) or e}")
+            return False
+        self.saved = self.km.copy()
+        self.info(f"Saved to {self.cfg.keymap_file(name)}")
+        return True
+
+    def cmd_load(self):
+        names = self.cfg.keymap_names()
+        current = names.index(self.cfg.keymap_name) if self.cfg.keymap_name in names else 0
+        labels = [n + ("  (built-in)" if self.cfg.is_builtin(n) else "") for n in names]
+        i = self.ui.popup_list("Load keymap", labels, current, redraw=self.draw)
+        if i is None:
+            return
+        if self.dirty and not self.ask_discard():
+            return
+        try:
+            self.cfg.use_keymap(names[i])
+        except OSError as e:
+            self.error(f"Could not save config: {e.strerror}")
+            return
+        self.km = self.cfg.keymap.copy()
+        self.saved = self.cfg.keymap.copy()
+        self.info(f"Using keymap {names[i]}")
+
+    def ask_discard(self):
+        self.draw()
+        return self.ui.confirm("Discard unsaved key changes?")
+
+    def close(self):
+        """Returns True when the editor may close."""
+        if not self.dirty:
+            return True
+        self.draw()
+        ans = self.ui.ask_choice("Unsaved changes", [
+            "Save your key changes?",
+            "y = save   n = discard   Esc = keep editing"], ("y", "Y", "n", "N"))
+        if ans in ("y", "Y"):
+            return self.save(ask_name=False)
+        return ans in ("n", "N")
