@@ -1,4 +1,4 @@
-"""The main two-pane file browser."""
+"""The Files tab: the two-pane file browser."""
 
 import curses
 import os
@@ -10,15 +10,16 @@ import time
 
 from . import fs
 from .fs import SORT_MODES, human_size
-from .keyeditor import KeyEditor
 from .keys import display_key
 from .preview import PreviewCache
+from .view import View
 
 
-class Explorer:
+class Explorer(View):
+    title = "Files"
+
     def __init__(self, ui, cfg, start):
-        self.ui = ui
-        self.cfg = cfg
+        super().__init__(ui, cfg)
         self.cwd = os.path.abspath(start)
         self.entries = []
         self.cursor = 0
@@ -32,19 +33,10 @@ class Explorer:
         self.clip_op = None
         self.remember = {}  # directory -> last selected name
         self.preview = PreviewCache()
-        self.message, self.message_is_error = "", False
-        self.theme_names = list(cfg.themes)
         if cfg.warnings:
             more = f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""
             self.error(cfg.warnings[0] + more)
         self.load()
-
-    # ---------- messages ----------
-    def info(self, msg):
-        self.message, self.message_is_error = msg, False
-
-    def error(self, msg):
-        self.message, self.message_is_error = msg, True
 
     # ---------- directory state ----------
     def load(self, select=None):
@@ -138,19 +130,8 @@ class Explorer:
         return "exec" if e.is_exec else "text"
 
     def draw(self):
-        ui = self.ui
-        ui.scr.erase()
-        h, w = ui.size()
-        if h < 5 or w < 20:
-            ui.put(0, 0, "Terminal too small")
-            ui.scr.refresh()
-            return
-        home = os.path.expanduser("~")
-        path = self.cwd
-        if path == home or path.startswith(home + os.sep):
-            path = "~" + path[len(home):]
-        ui.bar(0, f" {path}" + (f"  [filter: {self.filter}]" if self.filter else ""), "header")
-
+        """Rows 1..h-1; the shell draws the top bar with the path on row 0."""
+        h, w = self.ui.size()
         list_w = w if w < 60 else max(30, w * 45 // 100)
         lh = self.list_height()
         self.clamp()
@@ -158,9 +139,7 @@ class Explorer:
         if list_w < w:
             self.draw_preview(list_w, w, lh)
         self.draw_status(h, w)
-        if self.message:
-            ui.message(self.message, self.message_is_error)
-        ui.scr.refresh()
+        self.draw_message()
 
     def draw_list(self, list_w, lh):
         ui = self.ui
@@ -208,30 +187,20 @@ class Explorer:
             right += "  +hidden"
         if self.clipboard:
             right += f"  clip:{len(self.clipboard)}({self.clip_op})"
-        right += f"  {self.ui.painter.name}"
-        help_keys = self.cfg.keymap.keys_for("help")
-        if help_keys:
-            right += f"  {display_key(help_keys[0])}:help"
-        right += " "
+        right += f"  {self.ui.painter.name} "
         self.ui.bar(h - 2, (left.ljust(max(0, w - len(right))) + right)[:w], "status")
 
-    # ---------- main loop ----------
-    def run(self):
-        while True:
-            self.draw()
-            try:
-                _, name = self.ui.read_key()
-            except KeyboardInterrupt:
-                return
-            if name in ("resize", None):
-                continue
-            self.message = ""
-            action = self.cfg.keymap.action(name)
-            if action == "quit":
-                return
-            if action:
-                getattr(self, "do_" + action)()
-            self.clamp()
+    # ---------- keys ----------
+    def handle_key(self, raw, name):
+        """Run the do_<action> method for the key; tab, help, settings and
+        quit have none here and are left to the shell."""
+        action = self.cfg.keymap.action(name)
+        method = getattr(self, "do_" + action, None) if action else None
+        if not method:
+            return False
+        method()
+        self.clamp()
+        return True
 
     # ---------- actions: one do_<name> per action in keys.ACTIONS ----------
     def do_down(self):
@@ -291,26 +260,21 @@ class Explorer:
         self.reload_keep()
 
     def do_next_theme(self):
-        i = self.theme_names.index(self.ui.painter.name)
-        self.set_theme(self.theme_names[(i + 1) % len(self.theme_names)])
+        names = list(self.cfg.themes)
+        current = self.ui.painter.name
+        i = names.index(current) if current in names else -1
+        self.shell.set_theme(names[(i + 1) % len(names)])
 
     def do_pick_theme(self):
-        original = self.ui.painter.name
-        preview = lambda i: self.ui.painter.apply(self.theme_names[i], self.cfg.themes[self.theme_names[i]])
-        i = self.ui.popup_list("themes", self.theme_names, self.theme_names.index(original),
-                               on_move=preview, redraw=self.draw)
+        names = list(self.cfg.themes)
+        current = self.ui.painter.name
+        i = self.ui.popup_list("themes", names, names.index(current) if current in names else 0,
+                               on_move=lambda j: self.shell.preview_theme(names[j]),
+                               redraw=self.repaint)
         if i is None:
-            self.ui.painter.apply(original, self.cfg.themes[original])
+            self.shell.restore_theme()
         else:
-            self.set_theme(self.theme_names[i])
-
-    def set_theme(self, name):
-        self.ui.painter.apply(name, self.cfg.themes[name])
-        try:
-            self.cfg.save_options(theme=name)
-            self.info(f"Theme: {name}")
-        except OSError as e:
-            self.error(f"Theme: {name} (not saved: {e.strerror})")
+            self.shell.set_theme(names[i])
 
     def do_mark(self):
         cur = self.current()
@@ -417,6 +381,3 @@ class Explorer:
 
     def do_shell(self):
         self.run_external([os.environ.get("SHELL", "/bin/sh")])
-
-    def do_help(self):
-        KeyEditor(self.ui, self.cfg).run()

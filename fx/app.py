@@ -1,4 +1,4 @@
-"""Command line entry point: parse arguments, then welcome screen, then explorer."""
+"""Command line entry point: parse arguments, then welcome screen, then the tabbed UI."""
 
 import argparse
 import curses
@@ -6,7 +6,7 @@ import os
 import sys
 
 from .config import Config, default_config_text, default_path
-from .explorer import Explorer
+from .shell import Shell
 from .themes import Painter
 from .ui import UI
 from .welcome import Welcome
@@ -45,9 +45,9 @@ def main(argv=None):
         if args.welcome or cfg.first_run or cfg.welcome:
             if not Welcome(ui, cfg).run():
                 return None
-        explorer = Explorer(ui, cfg, args.directory)
-        explorer.run()
-        return explorer.cwd
+        shell = Shell(ui, cfg, args.directory)
+        shell.run()
+        return shell.explorer.cwd
 
     try:
         last_dir = curses.wrapper(run)

@@ -1,4 +1,6 @@
-"""Help screen that lists every shortcut and lets the user rebind them.
+"""The Help tab: lists every shortcut and lets the user rebind them.
+
+Also runs on its own (KeyEditor(...).run()) from the welcome screen.
 
 Rebinding captures the real keystroke, so there is no key syntax to learn.
 Changes are made on a copy of the keymap and only take effect once saved
@@ -8,10 +10,11 @@ import os
 
 from .keys import ACTIONS, DESCRIPTIONS, Keymap, display_key
 from .ui import keys_label
+from .view import View
 
 HINTS = [
     "↑↓ move   Enter rebind   a add key   d remove key   u reset key",
-    "s save   S save as   l load keymap   R reset all   Esc close",
+    "s save   S save as   l load keymap   R reset all   Esc back to files",
 ]
 
 # keys the editor itself uses; the user's own up/down/help/quit keys work too
@@ -24,17 +27,22 @@ EDITOR_KEYS = {
 }
 
 
-class KeyEditor:
+class KeyEditor(View):
+    title = "Help"
+
     def __init__(self, ui, cfg, title="Help & keybindings"):
-        self.ui = ui
-        self.cfg = cfg
-        self.title = title
+        super().__init__(ui, cfg)
+        self.heading = title
         self.km = cfg.keymap.copy()
         self.saved = cfg.keymap.copy()
         self.rows = self._build_rows()
         self.cursor = next(i for i, r in enumerate(self.rows) if r[0] == "action")
         self.top = 0
-        self.msg, self.msg_err = "", False
+
+    def reload(self):
+        """Pick up a keymap that was switched elsewhere."""
+        self.km = self.cfg.keymap.copy()
+        self.saved = self.cfg.keymap.copy()
 
     def _build_rows(self):
         rows, group = [], None
@@ -55,12 +63,6 @@ class KeyEditor:
     def dirty(self):
         return self.km != self.saved
 
-    def info(self, text):
-        self.msg, self.msg_err = text, False
-
-    def error(self, text):
-        self.msg, self.msg_err = text, True
-
     # ---------- drawing ----------
     def body_height(self):
         h, _ = self.ui.size()
@@ -68,11 +70,13 @@ class KeyEditor:
 
     def draw(self):
         ui = self.ui
-        ui.scr.erase()
         h, w = ui.size()
+        if not self.shell:  # standalone: no top bar, so draw a title
+            ui.bar(0, f" {self.heading}", "header")
         name = self.cfg.keymap_name
         kind = "built-in" if self.cfg.is_builtin(name) else f"keymaps/{name}.ini"
-        ui.bar(0, f" {self.title} — keymap: {name} ({kind})" + ("  [modified]" if self.dirty else ""), "header")
+        ui.put(1, 2, f"Keymap: {name} ({kind})" + ("   [modified, press s to save]" if self.dirty else ""),
+               ui.style("dim"))
 
         bh = self.body_height()
         if self.cursor < self.top:
@@ -101,29 +105,37 @@ class KeyEditor:
                     ui.put(y, 2, f"  {DESCRIPTIONS[value]}", ui.style("text"), maxw=desc_w + 2)
                     role = "error" if not keys else ("marked" if changed else "text")
                     ui.put(y, 5 + desc_w, label, ui.style(role), maxw=w - desc_w - 6)
-        for i, hint in enumerate(HINTS):
+        hints = HINTS if self.shell else [HINTS[0], HINTS[1].replace("back to files", "close")]
+        for i, hint in enumerate(hints):
             ui.bar(h - 3 + i, " " + hint, "status")
-        if self.msg:
-            ui.message(self.msg, self.msg_err)
-        ui.scr.refresh()
+        self.draw_message()
 
-    # ---------- loop ----------
+    # ---------- keys ----------
+    def handle_key(self, raw, name):
+        cmd = EDITOR_KEYS.get(name)
+        if cmd is None:
+            own = self.cfg.keymap.action(name)  # the user's own up/down keys work too
+            cmd = {"down": "down", "up": "up"}.get(own)
+        if cmd == "close":
+            return "leave"
+        if cmd:
+            getattr(self, "cmd_" + cmd)()
+            return True
+        return False
+
     def run(self):
+        """Standalone loop, used by the welcome screen."""
         while True:
-            self.draw()
+            self.repaint()
             _, name = self.ui.read_key()
             if name == "resize" or name is None:
                 continue
             self.msg = ""
-            cmd = EDITOR_KEYS.get(name)
-            if cmd is None:
-                own = self.cfg.keymap.action(name)  # the user's own keys
-                cmd = {"down": "down", "up": "up", "help": "close", "quit": "close"}.get(own)
-            if cmd == "close":
-                if self.close():
-                    return
-            elif cmd:
-                getattr(self, "cmd_" + cmd)()
+            result = self.handle_key(None, name)
+            if result is False and self.cfg.keymap.action(name) in ("help", "quit"):
+                result = "leave"
+            if result == "leave" and self.close():
+                return
 
     def move(self, step):
         i = self.cursor
@@ -173,7 +185,7 @@ class KeyEditor:
                  f"Current: {keys_label(self.km.keys_for(a))}",
                  "It will replace the current keys." if replace else "It will be added to the current keys."]
         while True:
-            self.draw()
+            self.repaint()
             k = self.ui.capture_key("Rebind" if replace else "Add key", lines)
             if k != "resize":
                 break
@@ -185,7 +197,7 @@ class KeyEditor:
             return
         owner = self.km.action(k)
         if owner and owner != a:
-            self.draw()
+            self.repaint()
             ans = self.ui.ask_choice("Key in use", [
                 f"{display_key(k)} is used by: {DESCRIPTIONS[owner]}",
                 f"Move it to: {desc}?   y = yes, any other key = no"], ("y", "Y"))
@@ -208,7 +220,7 @@ class KeyEditor:
         if len(keys) == 1:
             k = keys[0]
         else:
-            self.draw()
+            self.repaint()
             k = self.ui.capture_key("Remove key", [f"Which key should {DESCRIPTIONS[a]} lose?",
                                                    f"Press one of: {keys_label(keys)}"])
             if k not in keys:
@@ -222,7 +234,7 @@ class KeyEditor:
         self.info(f"{DESCRIPTIONS[self.action]}: back to the {self.km.base} default")
 
     def cmd_reset_all(self):
-        self.draw()
+        self.repaint()
         if self.ui.confirm(f"Reset every key to the {self.km.base} preset?"):
             self.km = Keymap(self.km.base)
             self.info(f"All keys reset to {self.km.base}; press s to save")
@@ -241,7 +253,7 @@ class KeyEditor:
         name = self.cfg.keymap_name
         if ask_name or self.cfg.is_builtin(name):
             default = "my-keys" if self.cfg.is_builtin(name) else name
-            self.draw()
+            self.repaint()
             name = self.ui.prompt("Save keymap as (keymaps/NAME.ini): ", default)
             if not name:
                 self.info("Not saved")
@@ -264,8 +276,11 @@ class KeyEditor:
         names = self.cfg.keymap_names()
         current = names.index(self.cfg.keymap_name) if self.cfg.keymap_name in names else 0
         labels = [n + ("  (built-in)" if self.cfg.is_builtin(n) else "") for n in names]
-        i = self.ui.popup_list("Load keymap", labels, current, redraw=self.draw)
+        i = self.ui.popup_list("Load keymap", labels, current, redraw=self.repaint)
         if i is None:
+            return
+        if self.shell:
+            self.shell.switch_keymap(names[i])
             return
         if self.dirty and not self.ask_discard():
             return
@@ -274,19 +289,18 @@ class KeyEditor:
         except OSError as e:
             self.error(f"Could not save config: {e.strerror}")
             return
-        self.km = self.cfg.keymap.copy()
-        self.saved = self.cfg.keymap.copy()
+        self.reload()
         self.info(f"Using keymap {names[i]}")
 
     def ask_discard(self):
-        self.draw()
+        self.repaint()
         return self.ui.confirm("Discard unsaved key changes?")
 
     def close(self):
         """Returns True when the editor may close."""
         if not self.dirty:
             return True
-        self.draw()
+        self.repaint()
         ans = self.ui.ask_choice("Unsaved changes", [
             "Save your key changes?",
             "y = save   n = discard   Esc = keep editing"], ("y", "Y", "n", "N"))

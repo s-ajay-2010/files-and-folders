@@ -21,9 +21,40 @@ The first time you start fx, a welcome screen walks you through three steps:
 
 Nothing is saved until you choose **Start fx**. Run `fx --welcome` to see this screen again.
 
+## Tabs
+
+The top bar shows three tabs and the current directory:
+
+```
+ Files   Help ?   Settings ,   ~/projects/fx
+```
+
+- **Tab** / **Shift-Tab** cycle through the tabs. The key shown next to a tab opens it, and pressing that key again goes back to Files. In the classic keymap, Help is `F1` and Settings is `F11` or `Ctrl-K`.
+- **Esc** in Help or Settings goes back to Files.
+- A `*` after a tab's name means it has unsaved changes. Switching tabs keeps them, and quitting asks first.
+
+## Settings and colours
+
+The **Settings** tab has two sections.
+
+**General**: show hidden files, show the welcome screen at startup, keymap and colour theme. Changes are saved as soon as you make them.
+
+**Colours**: every part of the screen the current theme styles, each with a live sample:
+
+| Key | In the Colours list |
+|---|---|
+| `Enter` | open the colour editor for that part: foreground, background, bold, dim, underline, reverse, italic |
+| `f` / `b` | pick the foreground / background straight from the palette |
+| `x` | undo your changes to that colour |
+| `s` / `S` | save the theme / save it as a new theme |
+
+The palette shows every colour your terminal supports (256 on most). Move with the arrow keys, press `d` for the terminal's default colour, or press `n` to type a colour number. The whole interface updates as you edit, so you can see the result before saving.
+
+Built-in themes are never overwritten: saving changes to one asks for a new name (`my-nord`, for example). The result is saved in `config.ini` as a `[theme:NAME]` section that holds only the colours you changed.
+
 ## Help and rebinding keys
 
-Press the help key (`?` with vim, `F1` with classic) to see every shortcut, grouped by what it does. The same screen lets you change them:
+The **Help** tab (`?` with vim, `F1` with classic) lists every shortcut, grouped by what it does. The same tab lets you change them:
 
 | Key | In the help screen |
 |---|---|
@@ -33,7 +64,7 @@ Press the help key (`?` with vim, `F1` with classic) to see every shortcut, grou
 | `u` / `R` | reset this action / reset every action to the keymap's preset |
 | `s` / `S` | save / save as a new keymap file |
 | `l` | load another keymap |
-| `Esc` | close (asks first if you have unsaved changes) |
+| `Esc` | back to Files (unsaved changes are kept until you save or quit) |
 
 When you rebind a key, fx captures the key you press, so you never type a key name. If that key already belongs to another action, fx asks before moving it. Press Esc twice to bind Esc itself. fx won't save a keymap that leaves Quit or Help without a key.
 
@@ -66,7 +97,7 @@ To print a fully commented `config.ini` to start from, run `fx --dump-config`.
 
 Built-in themes: `default`, `gruvbox`, `nord`, `dracula`, `solarized`, `mono`. Switch with `t` (next theme) or `T` (choose from a list); in the classic keymap these are `Ctrl-T` and `F12`. The theme you pick is remembered.
 
-To make your own, start from an existing theme and change some roles:
+The easiest way to make your own theme is the Settings tab. To write one by hand, start from an existing theme and change some roles:
 
 ```ini
 [theme:ocean]
@@ -76,7 +107,7 @@ cursor  = underline        ; attributes only: added on top of the row's colours
 ```
 
 A style is `[bold|dim|underline|reverse|italic] [FG] [on BG]`. A colour is `default`, a name (`red`, `bright-blue`, …) or a number from 0 to 255. On a terminal with only 8 colours, numbered colours fall back to one of the 8 basic colours (number mod 8).
-Roles: `header`, `status`, `text`, `dir`, `exec`, `link`, `broken`, `marked`, `cursor`, `dim`, `border`, `message`, `error`.
+Roles: `header`, `tab`, `tab_active`, `status`, `text`, `dir`, `exec`, `link`, `broken`, `marked`, `cursor`, `dim`, `border`, `message`, `error`.
 
 If a config or keymap file has a mistake, fx shows a warning and carries on.
 
@@ -84,19 +115,23 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 
 | Module | What it does |
 |---|---|
-| `fx/app.py` | command-line arguments; runs the welcome screen, then the explorer |
+| `fx/app.py` | command-line arguments; runs the welcome screen, then the shell |
+| `fx/shell.py` | top bar and tabs; sends keys to the active tab; changes to the theme and keymap |
+| `fx/view.py` | base class for the tabs |
+| `fx/explorer.py` | Files tab: the two-pane browser and its actions |
+| `fx/keyeditor.py` | Help tab: shortcut list and key editor (also used by the welcome screen) |
+| `fx/settings.py` | Settings tab: options and the colour list |
+| `fx/colors.py` | palette picker and colour editor popups |
 | `fx/welcome.py` | first-run setup screen |
-| `fx/keyeditor.py` | help screen and key editor |
-| `fx/explorer.py` | the two-pane browser and its actions |
 | `fx/ui.py` | shared drawing, prompts, popups and key capture |
 | `fx/keys.py` | actions, key names, presets, the `Keymap` class |
-| `fx/themes.py` | built-in themes, style parsing, the curses `Painter` |
+| `fx/themes.py` | built-in themes, the `StyleSpec` style model, the curses `Painter` and palette swatches |
 | `fx/config.py` | loads and saves options, themes and keymap files |
 | `fx/ini.py` | updates INI files while keeping your comments |
 | `fx/fs.py` | listing, copying, moving and deleting files (no curses) |
 | `fx/preview.py` | preview pane contents |
 
-To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method in `explorer.py`.
+To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method in `explorer.py`. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
 
 ## cd into the last directory on quit (fish)
 

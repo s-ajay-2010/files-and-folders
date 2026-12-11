@@ -32,7 +32,10 @@ ACTIONS = [
     ("edit", "Open in $EDITOR", "Programs"),
     ("open_system", "Open with system default app", "Programs"),
     ("shell", "Run a shell in this directory", "Programs"),
-    ("help", "Help and keybindings", "fx"),
+    ("next_tab", "Next tab", "fx"),
+    ("prev_tab", "Previous tab", "fx"),
+    ("help", "Help and keybindings tab", "fx"),
+    ("settings", "Settings tab (options and colours)", "fx"),
     ("quit", "Quit", "fx"),
 ]
 ACTION_NAMES = [a for a, _, _ in ACTIONS]
@@ -49,7 +52,8 @@ PRESETS = {
         "next_theme": ["t"], "pick_theme": ["T"], "mark": ["space"],
         "new_file": ["a"], "new_dir": ["A"], "rename": ["R"], "copy": ["y"],
         "cut": ["x"], "paste": ["p"], "delete": ["D"], "edit": ["e"],
-        "open_system": ["o"], "shell": ["!"], "help": ["?"], "quit": ["q", "Q"],
+        "open_system": ["o"], "shell": ["!"], "next_tab": ["tab"],
+        "prev_tab": ["shift-tab"], "help": ["?"], "settings": ["comma"], "quit": ["q", "Q"],
     },
     "classic": {
         "down": ["down"], "up": ["up"], "top": ["home"], "bottom": ["end"],
@@ -60,7 +64,8 @@ PRESETS = {
         "mark": ["ins", "space"], "new_file": ["ctrl-n"], "new_dir": ["f7"],
         "rename": ["f2"], "copy": ["f5"], "cut": ["f6"], "paste": ["ctrl-v"],
         "delete": ["f8", "del"], "edit": ["f4"], "open_system": ["f3"],
-        "shell": ["ctrl-o"], "help": ["f1", "?"], "quit": ["f10", "q"],
+        "shell": ["ctrl-o"], "next_tab": ["tab"], "prev_tab": ["shift-tab"],
+        "help": ["f1", "?"], "settings": ["f11", "ctrl-k"], "quit": ["f10", "q"],
     },
 }
 PRESET_INFO = {

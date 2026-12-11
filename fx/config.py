@@ -42,6 +42,7 @@ class Config:
         self.welcome = self._bool(opts, "welcome", False)
 
         self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
+        self.theme_parents = {}  # custom theme -> the theme it inherits from
         for section in cp.sections():
             if section.startswith("theme:"):
                 self._load_theme(section[6:].strip(), cp[section])
@@ -67,6 +68,11 @@ class Config:
 
     def _load_theme(self, name, sec):
         parent = sec.get("inherit", "default").strip()
+        if parent == name or parent not in self.themes:
+            if parent != name:
+                self.warnings.append(f"theme {name}: unknown inherit '{parent}', using default")
+            parent = "default"
+        self.theme_parents[name] = parent
         theme = dict(self.themes.get(parent, BUILTIN_THEMES["default"]))
         for role, spec in sec.items():
             if role == "inherit":
@@ -97,6 +103,31 @@ class Config:
                         keys.append(k)
             result[action] = keys
         return result
+
+    # ---------- themes ----------
+    @staticmethod
+    def is_builtin_theme(name):
+        return name in BUILTIN_THEMES
+
+    def theme_parent(self, name):
+        """The theme a theme's colours are compared against when saving."""
+        return name if self.is_builtin_theme(name) else self.theme_parents.get(name, "default")
+
+    def save_theme(self, name, parent, theme):
+        """Write [theme:NAME] (only roles that differ from parent) and make it active."""
+        if not KEYMAP_NAME_RE.fullmatch(name):
+            raise ValueError("use letters, digits, '-', '_' or '.'")
+        if self.is_builtin_theme(name):
+            raise ValueError(f"'{name}' is a built-in theme, pick another name")
+        if parent == name or parent not in self.themes:
+            parent = "default"
+        base = self.themes[parent]
+        values = {"inherit": parent}
+        values.update({r: theme[r] for r in ROLES if theme.get(r) != base.get(r)})
+        ini.update(self.path, f"theme:{name}", values, replace=True)
+        self.themes[name] = dict(theme)
+        self.theme_parents[name] = parent
+        self.save_options(theme=name)
 
     # ---------- keymaps ----------
     def keymap_file(self, name):

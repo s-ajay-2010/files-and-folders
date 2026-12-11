@@ -11,23 +11,26 @@ otherwise its attributes are added on top of the row's own colours.
 import curses
 
 ROLES = {
-    "header": "path bar at the top",
-    "status": "status bar at the bottom",
-    "text": "normal files and preview text",
-    "dir": "directories",
-    "exec": "executable files",
-    "link": "symlinks",
-    "broken": "broken symlinks",
-    "marked": "marked entries",
-    "cursor": "selected row",
-    "dim": "sizes, hints, notes",
-    "border": "dividers and boxes",
-    "message": "message line",
-    "error": "error messages",
+    "header": "Top bar (path)",
+    "tab": "Tabs",
+    "tab_active": "Current tab",
+    "status": "Status bar",
+    "text": "Text and files",
+    "dir": "Directories",
+    "exec": "Executables",
+    "link": "Symlinks",
+    "broken": "Broken links",
+    "marked": "Marked entries",
+    "cursor": "Selected row",
+    "dim": "Sizes and hints",
+    "border": "Borders",
+    "message": "Messages",
+    "error": "Errors",
 }
 
 BUILTIN_THEMES = {
     "default": {
+        "tab": "black on cyan", "tab_active": "bold white on blue",
         "header": "bold black on cyan", "status": "black on cyan",
         "text": "default", "dir": "bold blue", "exec": "green", "link": "cyan",
         "broken": "red", "marked": "bold yellow", "cursor": "reverse",
@@ -35,30 +38,35 @@ BUILTIN_THEMES = {
         "error": "bold red",
     },
     "gruvbox": {
+        "tab": "235 on 214", "tab_active": "bold 223 on 237",
         "header": "bold 235 on 214", "status": "223 on 237", "text": "223",
         "dir": "bold 109", "exec": "142", "link": "175", "broken": "167",
         "marked": "bold 214", "cursor": "bold 235 on 108", "dim": "245",
         "border": "239", "message": "223", "error": "bold 167",
     },
     "nord": {
+        "tab": "236 on 110", "tab_active": "bold 253 on 238",
         "header": "bold 236 on 110", "status": "253 on 238", "text": "253",
         "dir": "bold 110", "exec": "150", "link": "139", "broken": "174",
         "marked": "bold 222", "cursor": "236 on 109", "dim": "244",
         "border": "240", "message": "253", "error": "bold 174",
     },
     "dracula": {
+        "tab": "236 on 141", "tab_active": "bold 253 on 236",
         "header": "bold 236 on 141", "status": "253 on 238", "text": "253",
         "dir": "bold 141", "exec": "84", "link": "117", "broken": "203",
         "marked": "bold 228", "cursor": "bold 236 on 212", "dim": "61",
         "border": "61", "message": "253", "error": "bold 203",
     },
     "solarized": {
+        "tab": "230 on 33", "tab_active": "bold 230 on 24",
         "header": "bold 230 on 33", "status": "230 on 24", "text": "246",
         "dir": "bold 33", "exec": "64", "link": "37", "broken": "160",
         "marked": "bold 136", "cursor": "230 on 240", "dim": "242",
         "border": "240", "message": "246", "error": "bold 160",
     },
     "mono": {
+        "tab": "reverse", "tab_active": "bold underline",
         "header": "bold reverse", "status": "reverse", "text": "default",
         "dir": "bold", "exec": "default", "link": "underline", "broken": "dim",
         "marked": "bold underline", "cursor": "reverse", "dim": "dim",
@@ -87,32 +95,103 @@ def parse_color(word):
     raise ValueError(f"unknown color '{word}'")
 
 
+ATTR_ORDER = ["bold", "dim", "underline", "reverse", "italic", "blink"]
+BASIC = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+
+
+def color_label(c):
+    """-1 -> 'default', 4 -> 'blue', 12 -> 'bright-blue', 200 -> '200'."""
+    if c < 0:
+        return "default"
+    if c < 8:
+        return BASIC[c]
+    if c < 16:
+        return "bright-" + BASIC[c - 8]
+    return str(c)
+
+
+def approx_rgb(c):
+    """Rough RGB of an xterm-256 colour, used to pick readable text on swatches."""
+    base16 = [(0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0), (0, 0, 238), (205, 0, 205),
+              (0, 205, 205), (229, 229, 229), (127, 127, 127), (255, 0, 0), (0, 255, 0),
+              (255, 255, 0), (92, 92, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255)]
+    if c < 16:
+        return base16[c]
+    if c < 232:
+        steps = [0, 95, 135, 175, 215, 255]
+        c -= 16
+        return steps[c // 36], steps[(c // 6) % 6], steps[c % 6]
+    level = 8 + 10 * (c - 232)
+    return level, level, level
+
+
+def is_light(c):
+    r, g, b = approx_rgb(c)
+    return 0.299 * r + 0.587 * g + 0.114 * b > 140
+
+
+class StyleSpec:
+    """A parsed style: foreground, background (-1 = terminal default) and attributes."""
+
+    def __init__(self, fg=-1, bg=-1, attrs=()):
+        self.fg, self.bg, self.attrs = fg, bg, set(attrs)
+
+    @classmethod
+    def parse(cls, spec):
+        """'bold yellow on blue' -> StyleSpec. Raises ValueError."""
+        words = spec.split()
+        fg = bg = None
+        attrs = set()
+        i = 0
+        while i < len(words):
+            w = words[i].lower()
+            if w in ATTR_NAMES:
+                if w != "normal":
+                    attrs.add(w)
+            elif w == "on":
+                if i + 1 >= len(words):
+                    raise ValueError("'on' needs a background color")
+                bg = parse_color(words[i + 1])
+                i += 1
+            elif fg is None:
+                fg = parse_color(w)
+            else:
+                raise ValueError(f"unexpected '{words[i]}'")
+            i += 1
+        return cls(-1 if fg is None else fg, -1 if bg is None else bg, attrs)
+
+    @property
+    def has_color(self):
+        return self.fg >= 0 or self.bg >= 0
+
+    @property
+    def attr_mask(self):
+        mask = 0
+        for a in self.attrs:
+            mask |= ATTR_NAMES[a]
+        return mask
+
+    def __str__(self):
+        parts = [a for a in ATTR_ORDER if a in self.attrs]
+        if self.fg >= 0 or not parts and self.bg < 0:
+            parts.append(color_label(self.fg))
+        if self.bg >= 0:
+            if self.fg < 0 and not parts:
+                parts.append("default")
+            parts += ["on", color_label(self.bg)]
+        return " ".join(parts)
+
+
 def parse_style(spec):
     """'bold yellow on blue' -> (fg, bg, attrs, has_color). Raises ValueError."""
-    words = spec.split()
-    fg = bg = None
-    attrs = 0
-    i = 0
-    while i < len(words):
-        w = words[i].lower()
-        if w in ATTR_NAMES:
-            attrs |= ATTR_NAMES[w]
-        elif w == "on":
-            if i + 1 >= len(words):
-                raise ValueError("'on' needs a background color")
-            bg = parse_color(words[i + 1])
-            i += 1
-        elif fg is None:
-            fg = parse_color(w)
-        else:
-            raise ValueError(f"unexpected '{words[i]}'")
-        i += 1
-    has_color = fg is not None or bg is not None
-    return (-1 if fg is None else fg), (-1 if bg is None else bg), attrs, has_color
+    s = StyleSpec.parse(spec)
+    return s.fg, s.bg, s.attr_mask, s.has_color
 
 
 class Painter:
     """Turns a theme into curses attributes, one colour pair per role."""
+
+    SWATCH_BASE = 64  # colour pairs from here on are palette swatches
 
     def __init__(self):
         self.has_color = curses.has_colors()
@@ -121,6 +200,28 @@ class Painter:
             curses.use_default_colors()
         self.styles = {}
         self.name = None
+        self.swatches = {}
+
+    @property
+    def colors(self):
+        """How many colours the terminal can show (0 without colour)."""
+        return min(256, curses.COLORS) if self.has_color else 0
+
+    def swatch(self, c):
+        """Attribute that paints a cell in colour c, or None if not possible."""
+        if not 0 <= c < self.colors:
+            return None
+        if c not in self.swatches:
+            pair = self.SWATCH_BASE + c
+            if pair >= curses.COLOR_PAIRS:
+                return None
+            fg = (0 if is_light(c) else 15) if self.colors >= 16 else (0 if is_light(c) else 7)
+            try:
+                curses.init_pair(pair, fg, c)
+            except curses.error:
+                return None
+            self.swatches[c] = curses.color_pair(pair)
+        return self.swatches[c]
 
     def apply(self, name, theme):
         self.name = name

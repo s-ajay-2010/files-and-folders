@@ -1,0 +1,274 @@
+"""The Settings tab: general options and per-role colour customisation.
+
+Colour edits are applied live to a working copy of the current theme.
+Saving writes a [theme:NAME] section to config.ini holding only the roles
+that differ from the theme it inherits from. Built-in themes are never
+changed: saving edits to one asks for a new theme name."""
+
+from .colors import edit_style, pick_color
+from .themes import ROLES, StyleSpec
+from .view import View
+
+HINTS = [
+    "↑↓ move   Enter change   f foreground   b background   x revert colour",
+    "s save theme   S save as new theme   Esc back to files",
+]
+
+SETTINGS_KEYS = {
+    "down": "down", "j": "down", "up": "up", "k": "up", "pgdn": "page_down",
+    "pgup": "page_up", "home": "top", "g": "top", "end": "bottom", "G": "bottom",
+    "enter": "activate", "space": "activate", "f": "foreground", "b": "background",
+    "x": "revert", "s": "save", "S": "save_as", "esc": "close", "q": "close",
+}
+
+OPTIONS = [
+    ("show_hidden", "Show hidden files"),
+    ("welcome", "Show welcome screen at startup"),
+    ("keymap", "Keymap"),
+    ("theme", "Colour theme"),
+]
+
+
+class Settings(View):
+    title = "Settings"
+
+    def __init__(self, ui, cfg):
+        super().__init__(ui, cfg)
+        self.rows = ([("group", "General")] + [("option", k) for k, _ in OPTIONS]
+                     + [("blank", ""), ("group", "Colours")] + [("role", r) for r in ROLES])
+        self.cursor = 1
+        self.top = 0
+        self.load_theme(cfg.theme)
+
+    def load_theme(self, name):
+        self.theme_name = name
+        self.saved = dict(self.cfg.themes[name])
+        self.working = dict(self.saved)
+
+    @property
+    def dirty(self):
+        return self.working != self.saved
+
+    @property
+    def row(self):
+        return self.rows[self.cursor]
+
+    # ---------- drawing ----------
+    def body_height(self):
+        h, _ = self.ui.size()
+        return max(1, h - 5)
+
+    def option_value(self, key):
+        if key == "show_hidden":
+            return "[x]" if self.cfg.show_hidden else "[ ]"
+        if key == "welcome":
+            return "[x]" if self.cfg.welcome else "[ ]"
+        if key == "keymap":
+            return f"{self.cfg.keymap_name} ▸"
+        return f"{self.theme_name} ▸"
+
+    def draw(self):
+        ui = self.ui
+        h, w = ui.size()
+        builtin = self.cfg.is_builtin_theme(self.theme_name)
+        note = ("built-in: saving asks for a new name" if builtin
+                else f"custom, based on {self.cfg.theme_parent(self.theme_name)}")
+        ui.put(1, 2, f"Config: {self.cfg.path}", ui.style("dim"), maxw=w - 4)
+
+        bh = self.body_height()
+        if self.cursor < self.top:
+            self.top = self.cursor
+        elif self.cursor >= self.top + bh:
+            self.top = self.cursor - bh + 1
+        if self.cursor - 1 >= 0 and self.rows[self.cursor - 1][0] == "group" and self.cursor - 1 < self.top:
+            self.top = self.cursor - 1
+        label_w = 32
+        for r in range(bh):
+            i = self.top + r
+            if i >= len(self.rows):
+                break
+            kind, key = self.rows[i]
+            y = 2 + r
+            selected = i == self.cursor
+            text_attr = ui.painter.cursor(ui.style("text")) if selected else ui.style("text")
+            if kind == "group":
+                title = key if key != "Colours" else f"Colours: {self.theme_name} ({note})"
+                if key == "Colours" and self.dirty:
+                    title += "  [modified, press s to save]"
+                ui.put(y, 2, title, ui.style("dir"), maxw=w - 4)
+            elif kind == "option":
+                label = dict(OPTIONS)[key]
+                ui.put(y, 2, f"  {label.ljust(label_w)}{self.option_value(key)}".ljust(w - 4), text_attr,
+                       maxw=w - 4)
+            elif kind == "role":
+                spec = self.working[key]
+                changed = spec != self.saved.get(key)
+                ui.put(y, 2, f"  {ROLES[key]}".ljust(label_w + 2), text_attr)
+                ui.put(y, 4 + label_w, "  Sample  ", ui.style(key))
+                ui.put(y, 16 + label_w, ("* " if changed else "  ") + spec,
+                       ui.style("marked" if changed else "dim"), maxw=w - label_w - 18)
+        for i, hint in enumerate(HINTS):
+            ui.bar(h - 3 + i, " " + hint, "status")
+        self.draw_message()
+
+    # ---------- keys ----------
+    def handle_key(self, raw, name):
+        cmd = SETTINGS_KEYS.get(name)
+        if cmd is None:
+            own = self.cfg.keymap.action(name)
+            cmd = {"down": "down", "up": "up"}.get(own)
+        if cmd == "close":
+            return "leave"
+        if cmd:
+            getattr(self, "cmd_" + cmd)()
+            return True
+        return False
+
+    def move(self, step):
+        i = self.cursor
+        while 0 <= i + step < len(self.rows):
+            i += step
+            if self.rows[i][0] in ("option", "role"):
+                self.cursor = i
+                return
+
+    def cmd_down(self):
+        self.move(1)
+
+    def cmd_up(self):
+        self.move(-1)
+
+    def cmd_page_down(self):
+        for _ in range(self.body_height()):
+            self.move(1)
+
+    def cmd_page_up(self):
+        for _ in range(self.body_height()):
+            self.move(-1)
+
+    def cmd_top(self):
+        self.cursor = 0
+        self.move(1)
+
+    def cmd_bottom(self):
+        self.cursor = len(self.rows) - 1
+
+    # ---------- options ----------
+    def cmd_activate(self):
+        kind, key = self.row
+        if kind == "role":
+            self.edit_role(key)
+        elif key in ("show_hidden", "welcome"):
+            value = not getattr(self.cfg, key)
+            try:
+                self.cfg.save_options(**{key: value})
+            except OSError as e:
+                self.error(f"Not saved: {e.strerror}")
+                return
+            if key == "show_hidden":
+                self.shell.explorer.show_hidden = value
+                self.shell.explorer.reload_keep()
+            self.info(f"{dict(OPTIONS)[key]}: {'on' if value else 'off'}")
+        elif key == "keymap":
+            names = self.cfg.keymap_names()
+            labels = [n + ("  (built-in)" if self.cfg.is_builtin(n) else "") for n in names]
+            current = names.index(self.cfg.keymap_name) if self.cfg.keymap_name in names else 0
+            i = self.ui.popup_list("keymap", labels, current, redraw=self.repaint)
+            if i is not None:
+                self.shell.switch_keymap(names[i])
+        elif key == "theme":
+            names = list(self.cfg.themes)
+            current = names.index(self.theme_name) if self.theme_name in names else 0
+            i = self.ui.popup_list("theme", names, current,
+                                   on_move=lambda j: self.shell.preview_theme(names[j]),
+                                   redraw=self.repaint)
+            if i is None:
+                self.shell.restore_theme()
+            else:
+                self.shell.set_theme(names[i])
+
+    # ---------- colours ----------
+    def apply_working(self):
+        self.ui.painter.apply(self.theme_name, self.working)
+
+    def set_role(self, role, spec):
+        self.working[role] = spec
+        self.apply_working()
+
+    def edit_role(self, role):
+        before = self.working[role]
+        result = edit_style(self.ui, self.repaint, role, ROLES[role], before,
+                            on_change=lambda spec: self.set_role(role, spec))
+        if result is None:
+            self.set_role(role, before)
+            self.info("Cancelled")
+        elif result != before:
+            self.info(f"{ROLES[role]}: {result}  (press s to save)")
+
+    def _pick(self, which):
+        kind, role = self.row
+        if kind != "role":
+            self.error("Select a colour row first")
+            return
+        if not self.ui.painter.colors:
+            self.error("This terminal has no colours")
+            return
+        spec = StyleSpec.parse(self.working[role])
+        current = spec.fg if which == "fg" else spec.bg
+        title = f"{ROLES[role]}: {'foreground' if which == 'fg' else 'background'}"
+        picked = pick_color(self.ui, self.repaint, title, current)
+        if picked is None:
+            return
+        if which == "fg":
+            spec.fg = picked
+        else:
+            spec.bg = picked
+        self.set_role(role, str(spec))
+        self.info(f"{ROLES[role]}: {spec}  (press s to save)")
+
+    def cmd_foreground(self):
+        self._pick("fg")
+
+    def cmd_background(self):
+        self._pick("bg")
+
+    def cmd_revert(self):
+        kind, role = self.row
+        if kind == "role":
+            self.set_role(role, self.saved[role])
+            self.info(f"{ROLES[role]}: back to {self.saved[role]}")
+
+    def cmd_save(self):
+        self.save(ask_name=False)
+
+    def cmd_save_as(self):
+        self.save(ask_name=True)
+
+    def save(self, ask_name):
+        name = self.theme_name
+        builtin = self.cfg.is_builtin_theme(name)
+        if not self.dirty and not ask_name:
+            self.info("No colour changes to save")
+            return
+        if ask_name or builtin:
+            default = f"my-{name}" if builtin else name
+            self.repaint()
+            entered = self.ui.prompt("Save colours as theme: ", default)
+            if not entered or not entered.strip():
+                self.info("Not saved")
+                return
+            entered = entered.strip()
+            if (entered != name and entered in self.cfg.themes
+                    and not self.ui.confirm(f"Theme {entered} exists. Overwrite?")):
+                self.info("Not saved")
+                return
+            name = entered
+        parent = self.cfg.theme_parent(self.theme_name)
+        try:
+            self.cfg.save_theme(name, parent, self.working)
+        except (ValueError, OSError) as e:
+            self.error(f"Not saved: {getattr(e, 'strerror', None) or e}")
+            return
+        self.load_theme(name)
+        self.apply_working()
+        self.info(f"Saved theme {name} to {self.cfg.path}")
