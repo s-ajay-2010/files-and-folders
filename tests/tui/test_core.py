@@ -50,6 +50,18 @@ class CoreTests(TempDirTest):
             self.assertTrue(fx.wait_for("Pasted 1"))
             self.assertTrue(os.path.exists(self.path("docs", "renamed.txt")))
 
+    def test_mark_copy_paste_several(self):
+        self.write("a.txt", "a")
+        self.write("b.txt", "b")
+        with self.fx() as fx:
+            fx.press("/").type(".txt").press("<enter>")
+            fx.press(" ", " ")  # mark both
+            self.assertIn("*", fx.line(1))
+            fx.press("y", "c", "g", "l", "p")  # copy, clear filter, into docs/, paste
+            self.assertTrue(fx.wait_for("Pasted 2"))
+        self.assertTrue(os.path.exists(self.path("docs", "a.txt")))
+        self.assertTrue(os.path.exists(self.path("docs", "b.txt")))
+
     def test_tabs_help_and_settings(self):
         with self.fx() as fx:
             fx.press("<tab>")

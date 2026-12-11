@@ -1,8 +1,9 @@
-"""The Files tab: the two-pane file browser.
+"""The Files tab: folder list(s) on the left, preview on the right.
 
-Besides real folders, it can be inside an archive (read-only): self.stack
-holds one Location per archive entered, so archives inside archives work.
-self.cwd always stays a real folder (the one holding the outermost archive)."""
+Per-folder state (where, entries, cursor, marks, filter, archives) lives in
+pane.Pane. The Files view owns the panes, the preview, the clipboard and the
+actions; reading or setting a pane attribute here (self.cwd, self.cursor, …)
+goes to the active pane."""
 
 import curses
 import os
@@ -15,22 +16,21 @@ import time
 import posixpath
 
 from . import fs, graphics, media, pdf, pdfview, player
-from .archives import ArchiveError, MemberCache, MemberEntry, is_archive, open_archive
+from .archives import ArchiveError, MemberCache, is_archive, open_archive
 from .fs import SORT_MODES, human_size
 from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
+from .pane import Pane
 from .preview import PreviewCache, archive_lines, bytes_preview
 from .view import View
 
 
-class Location:
-    """Where we are inside one archive."""
-
-    def __init__(self, archive, display, select):
-        self.archive = archive
-        self.display = display  # path shown in the top bar, e.g. ~/x/a.zip
-        self.prefix = ""        # folder inside the archive
-        self.select = select    # what to select when we leave it
+# pane attributes and methods reachable directly on the Files view
+_PANE_SETTABLE = {"cursor", "top", "filter", "show_hidden", "sort_mode", "sort_reverse", "marked"}
+_PANE_FORWARD = _PANE_SETTABLE | {
+    "cwd", "entries", "marked", "remember", "stack", "loc", "load", "reload_keep", "current",
+    "selection", "list_height", "clamp", "chdir", "remember_here", "enter_archive", "set_prefix",
+    "leave_archive", "location_key", "location_display"}
 
 
 class Explorer(View):
@@ -38,150 +38,45 @@ class Explorer(View):
 
     def __init__(self, ui, cfg, start):
         super().__init__(ui, cfg)
-        self.cwd = os.path.abspath(start)
-        self.entries = []
-        self.cursor = 0
-        self.top = 0
-        self.show_hidden = cfg.show_hidden
-        self.sort_mode = 0
-        self.sort_reverse = False
-        self.filter = ""
-        self.marked = set()
         self.clipboard = []
         self.clip_op = None
-        self.remember = {}  # location -> last selected name
         self.preview = PreviewCache()
         self.images = ImageLoader()
-        self.stack = []  # Locations inside archives, innermost last
         self.member_cache = MemberCache()
+        self.panes = [Pane(self, start)]
+        self.active = 0
         if cfg.warnings:
             more = f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""
             self.error(cfg.warnings[0] + more)
-        self.load()
+        self.pane.load()
 
-    # ---------- directory state ----------
+    # ---------- panes ----------
     @property
-    def loc(self):
-        return self.stack[-1] if self.stack else None
+    def pane(self):
+        return self.panes[self.active]
 
-    def location_key(self):
-        loc = self.loc
-        return (loc.archive.path, loc.prefix) if loc else self.cwd
+    def __getattr__(self, name):
+        panes = self.__dict__.get("panes")
+        if panes and name in _PANE_FORWARD:
+            return getattr(panes[self.__dict__["active"]], name)
+        raise AttributeError(name)
 
-    def location_display(self):
-        loc = self.loc
-        if not loc:
-            return self.cwd
-        return loc.display + ("/" + loc.prefix if loc.prefix else "")
-
-    def load(self, select=None):
-        loc = self.loc
-        if loc:
-            members = [MemberEntry(loc.archive, m, self.member_cache) for m in loc.archive.children(loc.prefix)]
-            entries = fs.arrange(members, self.show_hidden, self.filter,
-                                 SORT_MODES[self.sort_mode], self.sort_reverse)
+    def __setattr__(self, name, value):
+        if name in _PANE_SETTABLE and "panes" in self.__dict__:
+            setattr(self.pane, name, value)
         else:
-            entries, err = fs.list_entries(self.cwd, self.show_hidden, self.filter,
-                                           SORT_MODES[self.sort_mode], self.sort_reverse)
-            if err:
-                self.error(err)
-        self.entries = entries
-        self.marked &= {e.path for e in entries}
-        target = select or self.remember.get(self.location_key())
-        self.cursor = 0
-        if target:
-            for i, e in enumerate(entries):
-                if e.name == target:
-                    self.cursor = i
-                    break
-        self.clamp()
+            object.__setattr__(self, name, value)
 
-    def reload_keep(self):
-        cur = self.current()
-        self.load(select=cur.name if cur else None)
+    # hooks the panes call; later features (recent folders, folder sizes,
+    # git status) fill these in
+    def visited(self, path):
+        pass
 
-    def current(self):
-        return self.entries[self.cursor] if 0 <= self.cursor < len(self.entries) else None
+    def size_label(self, entry):
+        return "" if entry.is_dir else human_size(entry.size)
 
-    def selection(self):
-        """The marked entries, or the one under the cursor."""
-        if self.marked:
-            return [e for e in self.entries if e.path in self.marked]
-        cur = self.current()
-        return [cur] if cur else []
-
-    def list_height(self):
-        h, _ = self.ui.size()
-        return max(1, h - 3)
-
-    def clamp(self):
-        n = len(self.entries)
-        self.cursor = max(0, min(self.cursor, n - 1)) if n else 0
-        lh = self.list_height()
-        if self.cursor < self.top:
-            self.top = self.cursor
-        elif self.cursor >= self.top + lh:
-            self.top = self.cursor - lh + 1
-        self.top = max(0, min(self.top, max(0, n - lh)))
-
-    def chdir(self, path, select=None):
-        path = os.path.abspath(path)
-        if not os.path.isdir(path):
-            self.error(f"Not a directory: {path}")
-            return
-        if not os.access(path, os.R_OK | os.X_OK):
-            self.error(f"Permission denied: {path}")
-            return
-        self.remember_here()
-        self.stack = []  # going to a real folder leaves any archive
-        self.cwd = path
-        self.filter = ""
-        self.marked.clear()
-        self.top = 0
-        self.load(select)
-
-    def remember_here(self):
-        cur = self.current()
-        if cur:
-            self.remember[self.location_key()] = cur.name
-
-    # ---------- archives ----------
-    def enter_archive(self, entry):
-        self.ui.message("opening archive…")
-        self.ui.scr.refresh()
-        try:
-            archive = open_archive(entry.local_path())
-        except (ArchiveError, OSError) as e:
-            self.error(f"Cannot open {entry.name}: {getattr(e, 'strerror', None) or e}")
-            return
-        self.remember_here()
-        if entry.in_archive:
-            display = self.location_display() + "/" + entry.name
-        else:
-            display = os.path.join(self.cwd, entry.name)
-        self.stack.append(Location(archive, display, entry.name))
-        self.filter = ""
-        self.marked.clear()
-        self.top = 0
-        self.load()
-        count, total = archive.summary()
-        self.info(f"Inside {archive.kind} archive: {count} file{'s' if count != 1 else ''}, {human_size(total)} (read-only; "
-                  f"copy files out with y and p)")
-
-    def set_prefix(self, prefix, select=None):
-        self.remember_here()
-        self.loc.prefix = prefix
-        self.filter = ""
-        self.marked.clear()
-        self.top = 0
-        self.load(select)
-
-    def leave_archive(self):
-        self.remember_here()
-        loc = self.stack.pop()
-        self.filter = ""
-        self.marked.clear()
-        self.load(select=loc.select)
+    def badge(self, entry):
+        return None
 
     def read_only(self, what):
         """True (with a message) when inside an archive, where nothing can change."""
@@ -222,51 +117,16 @@ class Explorer(View):
         return path
 
     # ---------- drawing ----------
-    def entry_role(self, e):
-        if e.path in self.marked:
-            return "marked"
-        if e.broken:
-            return "broken"
-        if e.is_dir:
-            return "dir"
-        if e.is_link:
-            return "link"
-        return "exec" if e.is_exec else "text"
-
     def draw(self):
         """Rows 1..h-1; the shell draws the top bar with the path on row 0."""
         h, w = self.ui.size()
         list_w = w if w < 60 else max(30, w * 45 // 100)
         lh = self.list_height()
-        self.clamp()
-        self.draw_list(list_w, lh)
+        self.pane.draw(0, list_w, lh)
         if list_w < w:
             self.draw_preview(list_w, w, lh)
         self.draw_status(h, w)
         self.draw_message()
-
-    def draw_list(self, list_w, lh):
-        ui = self.ui
-        if not self.entries:
-            ui.put(1, 1, "(no matches)" if self.filter else "(empty)", ui.style("dim"))
-        for row in range(lh):
-            i = self.top + row
-            if i >= len(self.entries):
-                break
-            e = self.entries[i]
-            mark = "*" if e.path in self.marked else " "
-            name = e.name + ("/" if e.is_dir else "") + ("@" if e.is_link and not e.is_dir else "")
-            size = "" if e.is_dir else human_size(e.size)
-            avail = list_w - 3 - len(size) - 1
-            if len(name) > avail:
-                name = name[:max(1, avail - 1)] + "…"
-            attr = ui.style(self.entry_role(e))
-            if i == self.cursor:
-                line = f"{mark} {name.ljust(avail)} {size}"
-                ui.put(1 + row, 0, line.ljust(list_w - 1), ui.painter.cursor(attr), maxw=list_w - 1)
-            else:
-                ui.put(1 + row, 0, f"{mark} {name}", attr, maxw=list_w - 1)
-                ui.put(1 + row, list_w - 1 - len(size), size, ui.style("dim"))
 
     def draw_preview(self, list_w, w, lh):
         ui = self.ui
