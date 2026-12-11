@@ -1,6 +1,6 @@
 # fx — terminal file explorer
 
-A two-pane terminal file explorer with text, picture and PDF previews, browsing inside archives, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
+A two-pane terminal file explorer with text, picture, PDF and video previews, a built-in video and audio player, browsing inside archives, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
 
 ```sh
 ./bin/fx [DIR]
@@ -74,6 +74,29 @@ When the selected file is a PDF, the preview pane shows its page count, title an
 | Poppler: `pdfinfo`, `pdftotext`, `pdftoppm` (or `pdftocairo`) | page count and metadata, text with layout, page pictures |
 | Ghostscript (`gs`) | page pictures when Poppler's renderers are missing |
 | built-in parser (standard library) | page count, title, author and text of simple PDFs when Poppler is missing |
+
+## Video and audio
+
+Videos show a frame from about 10% in, with resolution, length, codecs and frame rate on the line above. Audio files show their details and tags, and their embedded cover art if they have any. Press **Enter** to play inside fx:
+
+| Key | While playing |
+|---|---|
+| Space | pause / resume (replay when finished) |
+| `←` / `→` (`h` / `l`) | back / forward 5 seconds |
+| `↓` / `↑` (`j` / `k`) | back / forward 30 seconds |
+| `m` | mute |
+| `-` / `+` | volume down / up |
+| `q` / Esc | back to the file list |
+
+Press `o` instead to open the file in your desktop player.
+
+How playback works:
+- `ffmpeg` decodes the video into frames sized for your terminal on a background thread, and `ffplay` plays the sound with no window.
+- One clock drives both. Frames that arrive late are dropped, so the picture keeps up with the sound.
+- In **kitty**, frames are real pixels (up to 800×450, 24 fps). When kitty runs on the same machine, frames go through shared memory (`/dev/shm`) instead of being encoded into the terminal stream. Over SSH they're sent inline.
+- **Everywhere else**, frames are drawn with `▀` half blocks in 24-bit colour (256 colours if the terminal lacks it) at up to 30 fps. Sixel terminals use half blocks too, because encoding sixel in Python is too slow for video.
+
+Video formats: `.mp4 .mkv .webm .mov .avi .wmv .flv .mpg .ts .m2ts .3gp .ogv …`. Audio formats: `.mp3 .flac .ogg .opus .m4a .aac .wav .wma .aiff .ape .mka .wv …`. Playback needs FFmpeg (`ffmpeg`, `ffprobe`; `ffplay` for sound). Without it, fx says so, and `o` still works.
 
 ## Inside archives
 
@@ -210,6 +233,8 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/pdf.py` | PDF info, text and page pictures (Poppler, Ghostscript or a built-in parser) |
 | `fx/pdfview.py` | PDF preview and the full-screen page viewer |
 | `fx/errors.py` | the shared error type whose message previews show as-is |
+| `fx/media.py` | video/audio details (ffprobe), thumbnails, frame decoding and sound processes |
+| `fx/player.py` | the full-screen player: clock, frame dropping, seeking, volume, progress bar |
 | `fx/graphics.py` | picture renderers: kitty, sixel, true-colour quadrant blocks, 256-colour cells (no curses) |
 | `fx/termcaps.py` | asks the terminal at startup what it can draw |
 

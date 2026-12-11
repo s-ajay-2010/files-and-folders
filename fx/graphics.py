@@ -211,6 +211,67 @@ KITTY_FREE_ALL = b"\x1b_Ga=d,d=A,q=2\x1b\\"      # remove placements and data
 
 
 # ---------------------------------------------------------------------------
+# video frames: fast half blocks written straight to the terminal
+# ---------------------------------------------------------------------------
+
+def halfblock_lines(rgb, w, h, truecolor=True):
+    """Flat RGB -> one bytes line per cell row of '▀' (top pixel = fg,
+    bottom = bg). Cheaper than quadrants, so it keeps up with video.
+    Without true colour it uses 256-colour escapes (no curses pair limit)."""
+    if truecolor:
+        def sgr(top, bottom):
+            return "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm" % (top + bottom)
+    else:
+        cache = {}
+
+        def q(c):
+            v = cache.get(c)
+            if v is None:
+                v = cache[c] = rgb_to_256(*c)
+            return v
+
+        def sgr(top, bottom):
+            return "\x1b[38;5;%d;48;5;%dm" % (q(top), q(bottom))
+    row_bytes = w * 3
+    lines = []
+    for y in range(0, h - 1, 2):
+        a = y * row_bytes
+        b = a + row_bytes
+        parts, last = [], None
+        for x in range(0, row_bytes, 3):
+            pair = (rgb[a + x], rgb[a + x + 1], rgb[a + x + 2]), (rgb[b + x], rgb[b + x + 1], rgb[b + x + 2])
+            if pair != last:
+                parts.append(sgr(*pair))
+                last = pair
+            parts.append("▀")
+        parts.append("\x1b[0m")
+        lines.append("".join(parts).encode())
+    return lines
+
+
+def kitty_frame(rgb, w, h, image_id, old_id=None, shm_path=None):
+    """Show one video frame with kitty graphics: send it under image_id and
+    place it, then drop the previous frame (two ids alternate, so there is
+    never a moment with nothing on screen).
+
+    shm_path: when the terminal runs on this machine, write the pixels to
+    this file in shared memory and send only its name (t=t: kitty reads and
+    deletes it). That skips compressing and base64-encoding every frame."""
+    if shm_path:
+        with open(shm_path, "wb") as f:
+            f.write(rgb)
+        name = base64.standard_b64encode(shm_path.encode())
+        out = (b"\x1b_Ga=t,t=t,f=24,s=%d,v=%d,i=%d,q=2;%s\x1b\\" % (w, h, image_id, name)
+               + KittyImage.place(image_id))
+    else:
+        b64 = base64.standard_b64encode(zlib.compress(rgb, 1))
+        out = KittyImage(w, h, b64).transmit(image_id) + KittyImage.place(image_id)
+    if old_id is not None:
+        out += b"\x1b_Ga=d,d=I,i=%d,q=2\x1b\\" % old_id
+    return out
+
+
+# ---------------------------------------------------------------------------
 # what the UI writes after a curses refresh
 # ---------------------------------------------------------------------------
 

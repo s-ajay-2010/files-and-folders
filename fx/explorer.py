@@ -14,7 +14,7 @@ import time
 
 import posixpath
 
-from . import fs, graphics, pdf, pdfview
+from . import fs, graphics, media, pdf, pdfview, player
 from .archives import ArchiveError, MemberCache, MemberEntry, is_archive, open_archive
 from .fs import SORT_MODES, human_size
 from .images import ImageLoader, ImageResult, is_image
@@ -281,6 +281,8 @@ class Explorer(View):
             self.draw_picture(cur, 1, px, cols, lh)
         elif not cur.is_dir and pdf.is_pdf(cur.name):
             pdfview.draw_preview(self, cur, 1, px, cols, lh)
+        elif not cur.is_dir and media.is_media(cur.name):
+            self.draw_media_preview(cur, 1, px, cols, lh)
         elif not cur.is_dir and is_archive(cur.name):
             key = ("archive", cur.path, cur.mtime, lh)
             self.draw_lines(key, lambda: ImageResult(lines=archive_lines(open_archive(cur.local_path()), lh)),
@@ -298,6 +300,31 @@ class Explorer(View):
         else:
             for row, (text, role) in enumerate(self.preview.get(cur, lh, self.show_hidden)):
                 ui.put(1 + row, px, text, ui.style(role), maxw=cols)
+
+    def draw_media_preview(self, entry, y, x, cols, rows):
+        """A video's thumbnail (or an audio file's cover art), else its details."""
+        key = ("media-info", entry.path, entry.mtime)
+        info = self.images.request(key, lambda: ImageResult(payload=media.probe(entry.local_path())))
+        if info is None:
+            self.ui.put(y, x, "reading…", self.ui.style("dim"), maxw=cols)
+            return
+        mi = info.payload
+        if mi and mi.has_video and self.cfg.image_previews and self.picture_mode():
+            self.draw_picture(entry, y, x, cols, rows, source=("media",))
+            return
+        lines = [(f"no preview: {info.error}", "dim")] if info.error else self.media_lines(mi)
+        for row, (text, role) in enumerate(lines[:rows]):
+            self.ui.put(y + row, x, text, self.ui.style(role), maxw=cols)
+
+    @staticmethod
+    def media_lines(mi):
+        out = [(("▶ video" if mi.has_video and not mi.has_cover else "♪ audio") + "  ·  " + mi.summary(), "dim"),
+               ("", "text")]
+        for k in ("title", "artist", "album", "date", "genre", "comment"):
+            if mi.tags.get(k):
+                out.append((f"{k.capitalize():<8} {mi.tags[k]}", "text"))
+        out += [("", "text"), ("Enter to play  ·  o to open in your desktop player", "dim")]
+        return out
 
     def draw_lines(self, key, build, y, x, cols, rows):
         """Text built in the background (archive listings, members inside archives)."""
@@ -324,10 +351,14 @@ class Explorer(View):
         return (self.cfg.image_previews and not entry.is_dir and not entry.broken
                 and is_image(entry.name) and self.picture_mode() is not None)
 
-    def draw_picture(self, entry, y, x, cols, rows, center=False, page=None):
+    def draw_picture(self, entry, y, x, cols, rows, center=False, page=None, source=None):
         """An info line, then the picture below it (decoded in the background).
 
-        page: draw that page of a PDF instead of a picture file."""
+        source: None for a picture file, ("pdf", page) for a PDF page,
+        ("media",) for a video's thumbnail or an audio file's cover art.
+        page=N is short for source=("pdf", N)."""
+        if page is not None:
+            source = ("pdf", page)
         ui = self.ui
         if cols < 2 or rows < 2:
             return
@@ -335,16 +366,24 @@ class Explorer(View):
         cell_px = ui.caps.cell_px
         colors, budget = ui.painter.colors, ui.painter.image_budget()
         box = (cols, rows - 1)
-        key = (entry.path, entry.mtime, mode, box, cell_px, colors, budget, page)
+        key = (entry.path, entry.mtime, mode, box, cell_px, colors, budget, source)
 
         def job():
             src = entry.local_path()  # extracts archive members on this worker thread
-            if page is None:
+            if source is None:
                 return graphics.build(src, mode, *box, cell_px, colors, budget)
             cw, ch = cell_px or (8, 16)
-            png = pdf.render_page(src, page, max(box[0] * cw, box[1] * ch))
+            long_side = max(box[0] * cw, box[1] * ch)
+            if source[0] == "pdf":
+                png = pdf.render_page(src, source[1], long_side)
+                info = pdfview._info_line(pdf.info(src), source[1])
+            else:
+                mi = media.probe(src)
+                png = media.thumbnail(src, mi, long_side)
+                kind = "♪ audio" if mi.has_cover else "▶ video"
+                info = f"{kind}  ·  {mi.summary()}  ·  Enter to play"
             result = graphics.build(png, mode, *box, cell_px, colors, budget)
-            result.info = pdfview._info_line(pdf.info(src), page)
+            result.info = info
             return result
 
         result = self.images.request(key, job)
@@ -354,7 +393,7 @@ class Explorer(View):
             ui.put(y, x, f"no preview: {result.error}", ui.style("dim"), maxw=cols)
             ui.put(y + 1, x, human_size(entry.size), ui.style("dim"), maxw=cols)
         else:
-            info = result.info if page else f"{result.info}  ·  {human_size(entry.size)}"
+            info = result.info if source else f"{result.info}  ·  {human_size(entry.size)}"
             ui.put(y, x + (max(0, (cols - len(info)) // 2) if center else 0), info, ui.style("dim"), maxw=cols)
             width = result.size[0]
             left = x + (max(0, (cols - width) // 2) if center else 0)
@@ -459,6 +498,8 @@ class Explorer(View):
             self.view_picture(e)
         elif pdf.is_pdf(e.name):
             pdfview.view(self, e)
+        elif media.is_media(e.name):
+            player.play(self, e)
         else:
             path = self.local_copy(e)
             if path:

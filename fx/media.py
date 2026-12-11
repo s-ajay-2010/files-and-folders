@@ -1,0 +1,287 @@
+"""Video and audio: details, thumbnails, and the processes that play them. No curses.
+
+Everything here uses FFmpeg's programs: ffprobe for details, ffmpeg for
+thumbnails and for decoding video frames to raw pixels, ffplay for sound."""
+
+import atexit
+import json
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+from collections import deque
+
+from .errors import PreviewError
+
+VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv", ".mpg", ".mpeg",
+              ".ts", ".m2ts", ".mts", ".3gp", ".ogv", ".vob", ".divx", ".asf"}
+AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wma", ".aiff",
+              ".aif", ".alac", ".ape", ".mka", ".wv", ".mid", ".midi"}
+
+
+class MediaError(PreviewError):
+    pass
+
+
+def is_video(name):
+    return os.path.splitext(name)[1].lower() in VIDEO_EXTS
+
+
+def is_audio(name):
+    return os.path.splitext(name)[1].lower() in AUDIO_EXTS
+
+
+def is_media(name):
+    return is_video(name) or is_audio(name)
+
+
+def have_ffmpeg():
+    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def have_ffplay():
+    return bool(shutil.which("ffplay"))
+
+
+def fmt_time(seconds):
+    seconds = max(0, int(seconds))
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
+
+
+# ---------------------------------------------------------------------------
+# details
+# ---------------------------------------------------------------------------
+
+class MediaInfo:
+    def __init__(self):
+        self.duration = 0.0
+        self.width = self.height = 0
+        self.fps = 0.0
+        self.vcodec = self.acodec = ""
+        self.has_video = self.has_audio = False
+        self.has_cover = False  # an attached picture (album art)
+        self.tags = {}
+
+    def summary(self):
+        parts = []
+        if self.has_video and not self.has_cover:
+            parts.append(f"{self.width}×{self.height}")
+        if self.duration:
+            parts.append(fmt_time(self.duration))
+        codecs = "/".join(c for c in (self.vcodec if not self.has_cover else "", self.acodec) if c)
+        if codecs:
+            parts.append(codecs)
+        if self.fps and self.has_video and not self.has_cover:
+            parts.append(f"{self.fps:g} fps")
+        return "  ·  ".join(parts)
+
+
+def probe(path):
+    if not have_ffmpeg():
+        raise MediaError("install ffmpeg to preview and play videos")
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format",
+                              "-show_streams", path], capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise MediaError(f"ffprobe failed ({e.__class__.__name__})")
+    if out.returncode != 0:
+        msg = out.stderr.decode(errors="replace").strip().splitlines()
+        text = msg[-1] if msg else "not a media file"
+        raise MediaError(text.replace(path + ": ", "").strip())
+    data = json.loads(out.stdout or b"{}")
+    info = MediaInfo()
+    fmt = data.get("format", {})
+    try:
+        info.duration = float(fmt.get("duration") or 0)
+    except ValueError:
+        pass
+    info.tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
+    for s in data.get("streams", []):
+        kind = s.get("codec_type")
+        if kind == "video" and not info.has_video:
+            info.has_video = True
+            info.has_cover = bool((s.get("disposition") or {}).get("attached_pic"))
+            info.vcodec = s.get("codec_name", "")
+            info.width, info.height = int(s.get("width") or 0), int(s.get("height") or 0)
+            num, _, den = (s.get("avg_frame_rate") or "0/1").partition("/")
+            try:
+                info.fps = round(float(num) / float(den or 1), 2) if float(den or 1) else 0.0
+            except ValueError:
+                pass
+        elif kind == "audio" and not info.has_audio:
+            info.has_audio = True
+            info.acodec = s.get("codec_name", "")
+            if not info.duration:
+                try:
+                    info.duration = float(s.get("duration") or 0)
+                except ValueError:
+                    pass
+    if not (info.has_video or info.has_audio):
+        raise MediaError("no audio or video in this file")
+    return info
+
+
+# ---------------------------------------------------------------------------
+# thumbnails
+# ---------------------------------------------------------------------------
+
+_tmpdir = None
+
+
+def _tmp():
+    global _tmpdir
+    if _tmpdir is None:
+        _tmpdir = tempfile.mkdtemp(prefix="fx-media-")
+        atexit.register(shutil.rmtree, _tmpdir, True)
+    return _tmpdir
+
+
+def thumbnail(path, info, long_side):
+    """A PNG of a representative frame (or the album art). Returns its path."""
+    if not info.has_video:
+        raise MediaError("no picture (audio only)")
+    long_side = max(64, min(int(long_side), 1920))
+    st = os.stat(path)
+    png = os.path.join(_tmp(), f"{abs(hash((path, st.st_mtime, long_side)))}.png")
+    if os.path.exists(png):
+        return png
+    # a frame ~10% in avoids black intros; album art has no time line
+    at = [] if info.has_cover or not info.duration else ["-ss", f"{min(info.duration * 0.1, 60):.2f}"]
+    scale = f"scale='if(gt(iw,ih),{long_side},-2)':'if(gt(iw,ih),-2,{long_side})'"
+    cmd = (["ffmpeg", "-v", "error", "-y"] + at + ["-i", path, "-map", "0:v:0", "-frames:v", "1",
+           "-vf", scale, png])
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise MediaError(f"ffmpeg failed ({e.__class__.__name__})")
+    if r.returncode != 0 or not os.path.exists(png):
+        msg = r.stderr.decode(errors="replace").strip().splitlines()
+        raise MediaError(msg[-1] if msg else "could not read a frame")
+    return png
+
+
+# ---------------------------------------------------------------------------
+# playback processes
+# ---------------------------------------------------------------------------
+
+def _stop(proc):
+    """End a player process (and anything it started) and reap it."""
+    if not proc:
+        return
+    if proc.stdout:
+        try:
+            proc.stdout.close()  # a writer blocked on a full pipe gets EPIPE and exits
+        except OSError:
+            pass
+    if proc.poll() is not None:
+        return
+    for sig, wait in ((signal.SIGTERM, 0.5), (signal.SIGKILL, 2)):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+class FrameReader:
+    """Decodes video with ffmpeg into raw RGB frames of a fixed size on a thread.
+
+    frames holds (timestamp in seconds, bytes); it is kept short so memory
+    stays small and seeking is quick."""
+
+    def __init__(self, path, start, width, height, fps, max_queue=6):
+        self.width, self.height, self.fps = width, height, fps
+        self.frame_bytes = width * height * 3
+        self.start = start
+        self.frames = deque()
+        self.max_queue = max_queue
+        self.cond = threading.Condition()
+        self.done = False
+        self.stopped = False
+        vf = f"fps={fps:g},scale={width}:{height}:flags=area"
+        self.proc = subprocess.Popen(
+            ["ffmpeg", "-v", "quiet", "-nostdin", "-ss", f"{start:.3f}", "-i", path, "-map", "0:v:0",
+             "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+            start_new_session=True)
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+
+    def _read(self):
+        index = 0
+        stream = self.proc.stdout
+        while not self.stopped:
+            chunks, need = [], self.frame_bytes
+            while need:
+                chunk = stream.read(need)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                need -= len(chunk)
+            if need:
+                break  # end of video
+            with self.cond:
+                while len(self.frames) >= self.max_queue and not self.stopped:
+                    self.cond.wait(0.2)
+                if self.stopped:
+                    break
+                self.frames.append((self.start + index / self.fps, b"".join(chunks)))
+                self.cond.notify_all()
+            index += 1
+        with self.cond:
+            self.done = True
+            self.cond.notify_all()
+
+    def take(self, now):
+        """The newest frame due at time now (dropping older late ones), or None."""
+        frame = None
+        with self.cond:
+            while self.frames and self.frames[0][0] <= now:
+                frame = self.frames.popleft()
+            self.cond.notify_all()
+        return frame
+
+    def next_time(self):
+        with self.cond:
+            return self.frames[0][0] if self.frames else None
+
+    @property
+    def finished(self):
+        with self.cond:
+            return self.done and not self.frames
+
+    def stop(self):
+        self.stopped = True
+        with self.cond:
+            self.cond.notify_all()
+        _stop(self.proc)
+
+
+class AudioPlayer:
+    """Plays a file's sound from a position with ffplay (no window)."""
+
+    def __init__(self):
+        self.proc = None
+
+    def play(self, path, start, volume):
+        self.stop()
+        if not have_ffplay():
+            return False
+        self.proc = subprocess.Popen(
+            ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-ss", f"{start:.3f}",
+             "-volume", str(int(volume)), path],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+        return True
+
+    def stop(self):
+        _stop(self.proc)
+        self.proc = None
