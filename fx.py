@@ -2,48 +2,376 @@
 """fx - a small terminal file explorer (Python stdlib only, curses-based).
 
 Usage: fx.py [START_DIR] [--choosedir FILE]
+       fx.py --dump-config
 
   --choosedir FILE   On quit, write the last directory to FILE
                      (lets a shell wrapper cd into it).
+  --dump-config      Print a full default config file (keys + themes)
+                     to use as a starting point.
+
+Config file: $XDG_CONFIG_HOME/fx/config.ini (default ~/.config/fx/config.ini)
 """
 
+import configparser
 import curses
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import time
 
-HELP = [
-    ("j / k / arrows", "move down / up"),
-    ("g / G", "go to top / bottom"),
-    ("PgUp / PgDn", "page up / down"),
-    ("l / Enter / right", "open directory or file"),
-    ("h / Backspace / left", "go to parent directory"),
-    ("~", "go to home directory"),
-    ("/", "filter entries (Esc clears)"),
-    (".", "toggle hidden files"),
-    ("s", "cycle sort: name / size / modified"),
-    ("r", "reverse sort order"),
-    ("space", "mark / unmark entry"),
-    ("a", "new file"),
-    ("A", "new directory"),
-    ("R", "rename"),
-    ("y", "copy (marked or current)"),
-    ("x", "cut (marked or current)"),
-    ("p", "paste into current directory"),
-    ("D", "delete (asks to confirm)"),
-    ("e", "open in $EDITOR"),
-    ("o", "open with system default app"),
-    ("!", "run a shell in this directory"),
-    ("?", "this help"),
-    ("q", "quit"),
-]
-
-SORT_MODES = ["name", "size", "modified"]
 PREVIEW_BYTES = 64 * 1024
+SORT_MODES = ["name", "size", "modified"]
 
+# ---------------------------------------------------------------------------
+# Actions and default keybindings
+# ---------------------------------------------------------------------------
+
+# (action, default keys, description) - order is the order shown in help
+ACTIONS = [
+    ("down", ["j", "down"], "move down"),
+    ("up", ["k", "up"], "move up"),
+    ("top", ["g", "home"], "go to top"),
+    ("bottom", ["G", "end"], "go to bottom"),
+    ("page_down", ["pgdn", "ctrl-f", "ctrl-d"], "page down"),
+    ("page_up", ["pgup", "ctrl-b", "ctrl-u"], "page up"),
+    ("open", ["l", "enter", "right"], "open directory or file"),
+    ("parent", ["h", "left", "backspace"], "go to parent directory"),
+    ("home", ["~"], "go to home directory"),
+    ("filter", ["/"], "filter entries"),
+    ("clear", ["esc"], "clear filter and marks"),
+    ("toggle_hidden", ["."], "show / hide hidden files"),
+    ("sort", ["s"], "cycle sort: name / size / modified"),
+    ("reverse", ["r"], "reverse sort order"),
+    ("mark", ["space"], "mark / unmark entry"),
+    ("new_file", ["a"], "new file"),
+    ("new_dir", ["A"], "new directory"),
+    ("rename", ["R"], "rename"),
+    ("copy", ["y"], "copy (marked or current)"),
+    ("cut", ["x"], "cut (marked or current)"),
+    ("paste", ["p"], "paste into current directory"),
+    ("delete", ["D"], "delete (asks to confirm)"),
+    ("edit", ["e"], "open in $EDITOR"),
+    ("open_system", ["o"], "open with system default app"),
+    ("shell", ["!"], "run a shell in this directory"),
+    ("next_theme", ["t"], "switch to next color theme"),
+    ("pick_theme", ["T"], "choose a color theme"),
+    ("help", ["?"], "show keybindings"),
+    ("quit", ["q", "Q"], "quit"),
+]
+ACTION_NAMES = {a for a, _, _ in ACTIONS}
+
+SPECIAL_KEYS = {
+    curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_LEFT: "left",
+    curses.KEY_RIGHT: "right", curses.KEY_HOME: "home", curses.KEY_END: "end",
+    curses.KEY_NPAGE: "pgdn", curses.KEY_PPAGE: "pgup", curses.KEY_DC: "del",
+    curses.KEY_IC: "ins", curses.KEY_BACKSPACE: "backspace",
+    curses.KEY_ENTER: "enter", curses.KEY_BTAB: "shift-tab",
+}
+SPECIAL_KEYS.update({curses.KEY_F0 + i: f"f{i}" for i in range(1, 13)})
+CHAR_NAMES = {"\n": "enter", "\r": "enter", " ": "space", "\x1b": "esc",
+              "\x7f": "backspace", "\b": "backspace", "\t": "tab", ",": "comma"}
+NAMED_KEYS = set(SPECIAL_KEYS.values()) | set(CHAR_NAMES.values())
+
+
+def key_name(ch):
+    """Turn a get_wch() result into a binding name like 'j', 'G', 'ctrl-f', 'pgdn'."""
+    if isinstance(ch, int):
+        return SPECIAL_KEYS.get(ch)
+    if ch in CHAR_NAMES:
+        return CHAR_NAMES[ch]
+    if len(ch) == 1 and ord(ch) < 32:
+        return "ctrl-" + chr(ord(ch) + 96)
+    return ch
+
+
+def normalize_key(spec):
+    """Normalize a key as written in the config. Returns None if invalid."""
+    spec = spec.strip()
+    if not spec:
+        return None
+    if len(spec) == 1:
+        return CHAR_NAMES.get(spec, spec)
+    low = spec.lower()
+    aliases = {"return": "enter", "escape": "esc", "pagedown": "pgdn",
+               "pageup": "pgup", "delete": "del", "bs": "backspace"}
+    low = aliases.get(low, low)
+    if low in NAMED_KEYS:
+        return low
+    m = re.fullmatch(r"(?:ctrl|c)-([a-z])", low)
+    if m:
+        return "ctrl-" + m.group(1)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Themes
+# ---------------------------------------------------------------------------
+#
+# Each role is a style string: "[attrs...] [FG] [on BG]"
+#   attrs:  bold dim underline reverse italic blink
+#   colors: default black red green yellow blue magenta cyan white,
+#           bright-<color>, or a number 0-255
+# The "cursor" role: if it sets a color it replaces the entry's style,
+# otherwise its attributes are added on top of the entry's own colors.
+
+ROLES = {
+    "header": "path bar at the top",
+    "status": "status bar at the bottom",
+    "text": "normal files and preview text",
+    "dir": "directories",
+    "exec": "executable files",
+    "link": "symlinks",
+    "broken": "broken symlinks",
+    "marked": "marked entries",
+    "cursor": "selected row",
+    "dim": "sizes, empty notes, binary notes",
+    "border": "divider between panes",
+    "message": "message line",
+    "error": "error messages",
+}
+
+BUILTIN_THEMES = {
+    "default": {
+        "header": "bold black on cyan", "status": "black on cyan",
+        "text": "default", "dir": "bold blue", "exec": "green", "link": "cyan",
+        "broken": "red", "marked": "bold yellow", "cursor": "reverse",
+        "dim": "bright-black", "border": "bright-black", "message": "default",
+        "error": "bold red",
+    },
+    "gruvbox": {
+        "header": "bold 235 on 214", "status": "223 on 237", "text": "223",
+        "dir": "bold 109", "exec": "142", "link": "175", "broken": "167",
+        "marked": "bold 214", "cursor": "bold 235 on 108", "dim": "245",
+        "border": "239", "message": "223", "error": "bold 167",
+    },
+    "nord": {
+        "header": "bold 236 on 110", "status": "253 on 238", "text": "253",
+        "dir": "bold 110", "exec": "150", "link": "139", "broken": "174",
+        "marked": "bold 222", "cursor": "236 on 109", "dim": "244",
+        "border": "240", "message": "253", "error": "bold 174",
+    },
+    "dracula": {
+        "header": "bold 236 on 141", "status": "253 on 238", "text": "253",
+        "dir": "bold 141", "exec": "84", "link": "117", "broken": "203",
+        "marked": "bold 228", "cursor": "bold 236 on 212", "dim": "61",
+        "border": "61", "message": "253", "error": "bold 203",
+    },
+    "solarized": {
+        "header": "bold 230 on 33", "status": "230 on 24", "text": "246",
+        "dir": "bold 33", "exec": "64", "link": "37", "broken": "160",
+        "marked": "bold 136", "cursor": "230 on 240", "dim": "242",
+        "border": "240", "message": "246", "error": "bold 160",
+    },
+    "mono": {
+        "header": "bold reverse", "status": "reverse", "text": "default",
+        "dir": "bold", "exec": "default", "link": "underline", "broken": "dim",
+        "marked": "bold underline", "cursor": "reverse", "dim": "dim",
+        "border": "dim", "message": "default", "error": "bold",
+    },
+}
+
+COLOR_NAMES = {"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4,
+               "magenta": 5, "cyan": 6, "white": 7}
+ATTR_NAMES = {"bold": curses.A_BOLD, "dim": curses.A_DIM,
+              "underline": curses.A_UNDERLINE, "reverse": curses.A_REVERSE,
+              "blink": curses.A_BLINK, "italic": getattr(curses, "A_ITALIC", 0),
+              "normal": 0}
+
+
+def parse_color(word):
+    word = word.lower()
+    if word == "default":
+        return -1
+    if word in COLOR_NAMES:
+        return COLOR_NAMES[word]
+    if word.startswith("bright-") and word[7:] in COLOR_NAMES:
+        return COLOR_NAMES[word[7:]] + 8
+    if word.isdigit() and 0 <= int(word) <= 255:
+        return int(word)
+    raise ValueError(f"unknown color '{word}'")
+
+
+def parse_style(spec):
+    """'bold yellow on blue' -> (fg, bg, attrs, has_color). Raises ValueError."""
+    words = spec.split()
+    fg = bg = None
+    attrs = 0
+    i = 0
+    while i < len(words):
+        w = words[i].lower()
+        if w in ATTR_NAMES:
+            attrs |= ATTR_NAMES[w]
+        elif w == "on":
+            if i + 1 >= len(words):
+                raise ValueError("'on' needs a background color")
+            bg = parse_color(words[i + 1])
+            i += 1
+        elif fg is None:
+            fg = parse_color(w)
+        else:
+            raise ValueError(f"unexpected '{words[i]}'")
+        i += 1
+    has_color = fg is not None or bg is not None
+    return (-1 if fg is None else fg), (-1 if bg is None else bg), attrs, has_color
+
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+
+def config_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "fx", "config.ini")
+
+
+class Config:
+    def __init__(self):
+        self.path = config_path()
+        self.warnings = []
+        self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
+        self.theme = "default"
+        self.show_hidden = False
+        self.keymap = {}  # key name -> action
+        user_keys = {}
+
+        cp = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+        cp.optionxform = str  # keep case
+        if os.path.exists(self.path):
+            try:
+                cp.read(self.path, encoding="utf-8")
+            except (configparser.Error, OSError) as e:
+                self.warnings.append(f"config: {e}")
+
+        if cp.has_section("options"):
+            opts = cp["options"]
+            self.theme = opts.get("theme", self.theme).strip()
+            try:
+                self.show_hidden = opts.getboolean("show_hidden", False)
+            except ValueError:
+                self.warnings.append("config: show_hidden must be yes/no")
+
+        if cp.has_section("keys"):
+            for action, value in cp["keys"].items():
+                if action not in ACTION_NAMES:
+                    self.warnings.append(f"config: unknown action '{action}'")
+                    continue
+                keys = []
+                if value.strip().lower() != "none":
+                    for part in value.split(","):
+                        k = normalize_key(part)
+                        if k is None:
+                            self.warnings.append(f"config: bad key '{part.strip()}' for {action}")
+                        else:
+                            keys.append(k)
+                user_keys[action] = keys
+
+        # custom themes: [theme:NAME], optional "inherit = OTHER"
+        for section in cp.sections():
+            if not section.startswith("theme:"):
+                continue
+            name = section[6:].strip()
+            sec = cp[section]
+            parent = sec.get("inherit", "default").strip()
+            base = dict(self.themes.get(parent, BUILTIN_THEMES["default"]))
+            for role, spec in sec.items():
+                if role == "inherit":
+                    continue
+                if role not in ROLES:
+                    self.warnings.append(f"theme {name}: unknown role '{role}'")
+                    continue
+                try:
+                    parse_style(spec)
+                    base[role] = spec
+                except ValueError as e:
+                    self.warnings.append(f"theme {name}.{role}: {e}")
+            self.themes[name] = base
+
+        if self.theme not in self.themes:
+            self.warnings.append(f"config: unknown theme '{self.theme}'")
+            self.theme = "default"
+
+        # build keymap: defaults, minus defaults of overridden actions, plus user keys
+        for action, keys, _ in ACTIONS:
+            if action not in user_keys:
+                for k in keys:
+                    self.keymap.setdefault(k, action)
+        for action, keys in user_keys.items():
+            for k in keys:
+                self.keymap[k] = action  # user binding wins over any default
+
+    def keys_for(self, action):
+        return [k for k, a in self.keymap.items() if a == action]
+
+    def save_theme(self, name):
+        """Set 'theme = NAME' under [options], keeping the rest of the file as written."""
+        try:
+            lines = open(self.path, encoding="utf-8").read().splitlines() if os.path.exists(self.path) else []
+        except OSError as e:
+            return f"could not read config: {e.strerror}"
+        out, in_opts, done, has_opts = [], False, False, False
+        for line in lines:
+            s = line.strip()
+            if s.startswith("["):
+                if in_opts and not done:
+                    out.append(f"theme = {name}")
+                    done = True
+                in_opts = s.lower() == "[options]"
+                has_opts = has_opts or in_opts
+            elif in_opts and not done and re.match(r"theme\s*=", s):
+                out.append(f"theme = {name}")
+                done = True
+                continue
+            out.append(line)
+        if in_opts and not done:
+            out.append(f"theme = {name}")
+            done = True
+        if not has_opts:
+            out = ["[options]", f"theme = {name}", ""] + out
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write("\n".join(out) + "\n")
+        except OSError as e:
+            return f"could not save config: {e.strerror}"
+        return None
+
+
+def dump_config():
+    out = ["# fx config - save as " + config_path(), "",
+           "[options]", "theme = default", "show_hidden = no", "",
+           "# Keybindings: action = key, key, ...",
+           "# Keys: single characters (case-sensitive), ctrl-<letter>, comma,",
+           "#   " + ", ".join(sorted(NAMED_KEYS - {"comma"})),
+           "# Setting an action replaces its default keys. Use 'none' to unbind.",
+           "[keys]"]
+    w = max(len(a) for a, _, _ in ACTIONS)
+    for action, keys, desc in ACTIONS:
+        out.append(f"{action.ljust(w)} = {', '.join(keys)}".ljust(40) + f"  ; {desc}")
+    out += ["", "# Custom themes: [theme:NAME]. 'inherit' picks a theme to start from.",
+            "# Style: [bold|dim|underline|reverse|italic] [FG] [on BG]",
+            "# Colors: default, black, red, green, yellow, blue, magenta, cyan, white,",
+            "#   bright-<color>, or 0-255. Built-in themes: " + ", ".join(BUILTIN_THEMES),
+            "[theme:mine]", "inherit = default"]
+    for role, spec in BUILTIN_THEMES["default"].items():
+        out.append(f"{role.ljust(8)} = {spec}".ljust(40) + f"  ; {ROLES[role]}")
+    # configparser only treats ';' as a comment at the start of a line, so move them
+    fixed = []
+    for line in out:
+        if "  ; " in line:
+            body, comment = line.split("  ; ", 1)
+            fixed.append(f"; {comment}")
+            fixed.append(body.rstrip())
+        else:
+            fixed.append(line)
+    print("\n".join(fixed))
+
+
+# ---------------------------------------------------------------------------
+# Explorer
+# ---------------------------------------------------------------------------
 
 def human_size(n):
     for unit in ("B", "K", "M", "G", "T"):
@@ -79,49 +407,131 @@ class Entry:
 
 
 class Explorer:
-    def __init__(self, scr, start):
+    def __init__(self, scr, start, cfg):
         self.scr = scr
+        self.cfg = cfg
         self.cwd = os.path.abspath(start)
         self.entries = []
         self.cursor = 0
         self.top = 0
-        self.show_hidden = False
+        self.show_hidden = cfg.show_hidden
         self.sort_mode = 0
         self.sort_reverse = False
         self.filter = ""
         self.marked = set()
-        self.clipboard = []  # list of paths
-        self.clip_op = None  # "copy" | "cut"
+        self.clipboard = []
+        self.clip_op = None
         self.message = ""
-        self.remember = {}  # dir -> selected name
-        self.preview_cache = (None, None, [])
-        self.init_colors()
-        self.load()
-
-    # ---------- setup ----------
-    def init_colors(self):
+        self.message_is_error = False
+        self.remember = {}
+        self.preview_cache = (None, [])
+        self.styles = {}
         curses.curs_set(0)
         self.has_color = curses.has_colors()
         if self.has_color:
             curses.start_color()
             curses.use_default_colors()
-            curses.init_pair(1, curses.COLOR_BLUE, -1)     # dirs
-            curses.init_pair(2, curses.COLOR_GREEN, -1)    # executables
-            curses.init_pair(3, curses.COLOR_CYAN, -1)     # links
-            curses.init_pair(4, curses.COLOR_RED, -1)      # broken / errors
-            curses.init_pair(5, curses.COLOR_YELLOW, -1)   # marked
-            curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_CYAN)  # bars
-            curses.init_pair(7, 8 if curses.COLORS > 8 else curses.COLOR_WHITE, -1)  # dim
+        self.theme_names = list(cfg.themes)
+        self.apply_theme(cfg.theme)
+        if cfg.warnings:
+            self.error(cfg.warnings[0] + (f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""))
+        self.load()
 
-    def color(self, n):
-        return curses.color_pair(n) if self.has_color else 0
+    # ---------- messages ----------
+    def info(self, msg):
+        self.message, self.message_is_error = msg, False
+
+    def error(self, msg):
+        self.message, self.message_is_error = msg, True
+
+    # ---------- themes ----------
+    def apply_theme(self, name):
+        theme = self.cfg.themes[name]
+        self.theme = name
+        ncolors = curses.COLORS if self.has_color else 0
+        self.styles = {}
+        for i, role in enumerate(ROLES, start=1):
+            try:
+                fg, bg, attrs, has_color = parse_style(theme.get(role, "default"))
+            except ValueError:
+                fg, bg, attrs, has_color = -1, -1, 0, False
+            if self.has_color and has_color:
+                # degrade colors the terminal can't show
+                if fg >= ncolors:
+                    fg = fg % 8
+                if bg >= ncolors:
+                    bg = bg % 8
+                try:
+                    curses.init_pair(i, fg, bg)
+                    attrs |= curses.color_pair(i)
+                except curses.error:
+                    pass
+            self.styles[role] = (attrs, has_color)
+        self.preview_cache = (None, [])
+
+    def style(self, role):
+        return self.styles[role][0]
+
+    def cycle_theme(self, step=1):
+        i = self.theme_names.index(self.theme)
+        name = self.theme_names[(i + step) % len(self.theme_names)]
+        self.set_theme(name)
+
+    def set_theme(self, name):
+        self.apply_theme(name)
+        err = self.cfg.save_theme(name)
+        if err:
+            self.error(f"Theme: {name} ({err})")
+        else:
+            self.info(f"Theme: {name}")
+
+    def pick_theme(self):
+        original = self.theme
+        idx = self.theme_names.index(original)
+        while True:
+            self.apply_theme(self.theme_names[idx])
+            self.draw()
+            h, w = self.scr.getmaxyx()
+            names = self.theme_names
+            bw = min(w - 4, max(len(n) for n in names) + 8)
+            bh = min(h - 4, len(names) + 2)
+            y0, x0 = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
+            first = max(0, min(idx - (bh - 3), len(names) - (bh - 2)))
+            self.safe_addstr(y0, x0, "┌" + " themes ".center(bw - 2, "─") + "┐", self.style("border"))
+            for r in range(bh - 2):
+                j = first + r
+                label = f" {names[j]}" if j < len(names) else ""
+                attr = self.style("text")
+                if j == idx:
+                    attr = self.cursor_attr(attr)
+                self.safe_addstr(y0 + 1 + r, x0, "│", self.style("border"))
+                self.safe_addstr(y0 + 1 + r, x0 + 1, label.ljust(bw - 2), attr)
+                self.safe_addstr(y0 + 1 + r, x0 + bw - 1, "│", self.style("border"))
+            self.safe_addstr(y0 + bh - 1, x0, "└" + " enter/esc ".center(bw - 2, "─") + "┘", self.style("border"))
+            self.scr.refresh()
+            k = key_name(self.scr.get_wch())
+            action = self.cfg.keymap.get(k)
+            if k == "enter":
+                self.set_theme(names[idx])
+                return
+            if k == "esc" or action == "quit":
+                self.apply_theme(original)
+                return
+            if action == "down":
+                idx = (idx + 1) % len(names)
+            elif action == "up":
+                idx = (idx - 1) % len(names)
+
+    def cursor_attr(self, base):
+        attrs, has_color = self.styles["cursor"]
+        return attrs if has_color else base | attrs
 
     # ---------- directory loading ----------
     def load(self, select=None):
         try:
             names = os.listdir(self.cwd)
         except OSError as e:
-            self.message = f"Cannot read {self.cwd}: {e.strerror}"
+            self.error(f"Cannot read {self.cwd}: {e.strerror}")
             names = []
         if not self.show_hidden:
             names = [n for n in names if not n.startswith(".")]
@@ -138,8 +548,7 @@ class Explorer:
         else:
             key = lambda e: (e.mtime, e.name.lower())
         entries.sort(key=key, reverse=self.sort_reverse)
-        # directories always first
-        entries.sort(key=lambda e: not e.is_dir)
+        entries.sort(key=lambda e: not e.is_dir)  # directories first
         self.entries = entries
         self.marked &= {e.path for e in entries}
 
@@ -151,6 +560,10 @@ class Explorer:
                     self.cursor = i
                     break
         self.clamp()
+
+    def reload_keep(self):
+        cur = self.current()
+        self.load(select=cur.name if cur else None)
 
     def current(self):
         if 0 <= self.cursor < len(self.entries):
@@ -181,10 +594,10 @@ class Explorer:
     def chdir(self, path, select=None):
         path = os.path.abspath(path)
         if not os.path.isdir(path):
-            self.message = f"Not a directory: {path}"
+            self.error(f"Not a directory: {path}")
             return
         if not os.access(path, os.R_OK | os.X_OK):
-            self.message = f"Permission denied: {path}"
+            self.error(f"Permission denied: {path}")
             return
         cur = self.current()
         if cur:
@@ -210,18 +623,18 @@ class Explorer:
             self.edit(e.path)
 
     # ---------- external programs ----------
-    def run_external(self, argv, cwd=None):
+    def run_external(self, argv):
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.call(argv, cwd=cwd or self.cwd)
+            subprocess.call(argv, cwd=self.cwd)
         except OSError as ex:
-            self.message = f"Failed to run {argv[0]}: {ex.strerror}"
+            self.error(f"Failed to run {argv[0]}: {ex.strerror}")
         finally:
             curses.reset_prog_mode()
             self.scr.refresh()
             curses.curs_set(0)
-        self.load(select=self.current().name if self.current() else None)
+        self.reload_keep()
 
     def edit(self, path):
         editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
@@ -230,14 +643,11 @@ class Explorer:
     def open_system(self, path):
         opener = "xdg-open" if sys.platform.startswith("linux") else "open"
         if not shutil.which(opener):
-            self.message = f"{opener} not found"
+            self.error(f"{opener} not found")
             return
         subprocess.Popen([opener, path], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
-        self.message = f"Opened {os.path.basename(path)}"
-
-    def shell(self):
-        self.run_external([os.environ.get("SHELL", "/bin/sh")])
+        self.info(f"Opened {os.path.basename(path)}")
 
     # ---------- prompts ----------
     def prompt(self, label, initial=""):
@@ -253,7 +663,7 @@ class Explorer:
                 start = max(0, len(label) + pos - (w - 2))
                 self.scr.move(h - 1, 0)
                 self.scr.clrtoeol()
-                self.scr.addstr(h - 1, 0, line[start:start + w - 1])
+                self.scr.addstr(h - 1, 0, line[start:start + w - 1], self.style("message"))
                 self.scr.move(h - 1, min(w - 1, len(label) + pos - start))
                 self.scr.refresh()
                 ch = self.scr.get_wch()
@@ -291,7 +701,7 @@ class Explorer:
     # ---------- file operations ----------
     def valid_name(self, name):
         if not name or name in (".", "..") or "/" in name:
-            self.message = "Invalid name"
+            self.error("Invalid name")
             return False
         return True
 
@@ -301,13 +711,13 @@ class Explorer:
             return
         path = os.path.join(self.cwd, name)
         if os.path.lexists(path):
-            self.message = f"Already exists: {name}"
+            self.error(f"Already exists: {name}")
             return
         try:
             open(path, "x").close()
-            self.message = f"Created {name}"
+            self.info(f"Created {name}")
         except OSError as e:
-            self.message = f"Error: {e.strerror}"
+            self.error(f"Error: {e.strerror}")
         self.load(select=name)
 
     def new_dir(self):
@@ -316,9 +726,9 @@ class Explorer:
             return
         try:
             os.mkdir(os.path.join(self.cwd, name))
-            self.message = f"Created {name}/"
+            self.info(f"Created {name}/")
         except OSError as e:
-            self.message = f"Error: {e.strerror}"
+            self.error(f"Error: {e.strerror}")
         self.load(select=name)
 
     def rename(self):
@@ -330,13 +740,13 @@ class Explorer:
             return
         dest = os.path.join(self.cwd, name)
         if os.path.lexists(dest):
-            self.message = f"Already exists: {name}"
+            self.error(f"Already exists: {name}")
             return
         try:
             os.rename(e.path, dest)
-            self.message = f"Renamed to {name}"
+            self.info(f"Renamed to {name}")
         except OSError as ex:
-            self.message = f"Error: {ex.strerror}"
+            self.error(f"Error: {ex.strerror}")
         self.load(select=name)
 
     def delete(self):
@@ -345,7 +755,7 @@ class Explorer:
             return
         what = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} items"
         if not self.confirm(f"Delete {what} permanently?"):
-            self.message = "Cancelled"
+            self.info("Cancelled")
             return
         errors = 0
         for p in paths:
@@ -357,7 +767,8 @@ class Explorer:
             except OSError:
                 errors += 1
         self.marked.clear()
-        self.message = f"Deleted {len(paths) - errors} item(s)" + (f", {errors} failed" if errors else "")
+        msg = f"Deleted {len(paths) - errors} item(s)"
+        self.error(msg + f", {errors} failed") if errors else self.info(msg)
         self.load()
 
     def yank(self, op):
@@ -368,11 +779,11 @@ class Explorer:
         self.clip_op = op
         self.marked.clear()
         verb = "Copied" if op == "copy" else "Cut"
-        self.message = f"{verb} {len(paths)} item(s) — press p to paste"
+        self.info(f"{verb} {len(paths)} item(s) — paste to place them")
 
     def paste(self):
         if not self.clipboard:
-            self.message = "Clipboard is empty"
+            self.error("Clipboard is empty")
             return
         done, errors, last = 0, [], None
         for src in self.clipboard:
@@ -395,7 +806,8 @@ class Explorer:
                 errors.append(f"{name}: {getattr(e, 'strerror', None) or e}")
         if self.clip_op == "cut":
             self.clipboard, self.clip_op = [], None
-        self.message = f"Pasted {done} item(s)" + (f"; error: {errors[0]}" if errors else "")
+        msg = f"Pasted {done} item(s)"
+        self.error(f"{msg}; error: {errors[0]}") if errors else self.info(msg)
         self.load(select=last)
 
     def unique_dest(self, name):
@@ -411,50 +823,51 @@ class Explorer:
             i += 1
 
     # ---------- preview ----------
-    def preview_lines(self, e, width, height):
-        key = (e.path, e.mtime, width, height, self.show_hidden)
+    def preview_lines(self, e, height):
+        key = (e.path, e.mtime, height, self.show_hidden)
         if self.preview_cache[0] == key:
-            return self.preview_cache[2]
-        lines = self._build_preview(e, width, height)
-        self.preview_cache = (key, None, lines)
+            return self.preview_cache[1]
+        lines = self._build_preview(e, height)
+        self.preview_cache = (key, lines)
         return lines
 
-    def _build_preview(self, e, width, height):
+    def _build_preview(self, e, height):
+        """Returns a list of (text, role)."""
         if e.broken:
             try:
-                return [("broken link -> " + os.readlink(e.path), 4)]
+                return [("broken link -> " + os.readlink(e.path), "broken")]
             except OSError:
-                return [("unreadable", 4)]
+                return [("unreadable", "error")]
         if e.is_dir:
             try:
                 names = sorted(os.listdir(e.path), key=str.lower)
             except OSError as ex:
-                return [(ex.strerror or "unreadable", 4)]
+                return [(ex.strerror or "unreadable", "error")]
             if not self.show_hidden:
                 names = [n for n in names if not n.startswith(".")]
             if not names:
-                return [("(empty)", 7)]
+                return [("(empty)", "dim")]
             out = []
             for n in names[:height]:
                 isdir = os.path.isdir(os.path.join(e.path, n))
-                out.append((n + ("/" if isdir else ""), 1 if isdir else 0))
+                out.append((n + ("/" if isdir else ""), "dir" if isdir else "text"))
             return out
         if not stat.S_ISREG(e.mode):
-            return [("(special file)", 7)]
+            return [("(special file)", "dim")]
         try:
             with open(e.path, "rb") as f:
                 data = f.read(PREVIEW_BYTES)
         except OSError as ex:
-            return [(ex.strerror or "unreadable", 4)]
+            return [(ex.strerror or "unreadable", "error")]
         if b"\x00" in data:
-            return [(f"binary file, {human_size(e.size)}", 7)]
+            return [(f"binary file, {human_size(e.size)}", "dim")]
         text = data.decode("utf-8", errors="replace").expandtabs(4)
         out = []
         for raw in text.splitlines():
-            out.append((raw, 0))
+            out.append((raw, "text"))
             if len(out) >= height:
                 break
-        return out or [("(empty file)", 7)]
+        return out or [("(empty file)", "dim")]
 
     # ---------- drawing ----------
     def safe_addstr(self, y, x, s, attr=0, maxw=None):
@@ -463,7 +876,7 @@ class Explorer:
             return
         limit = (w - x) if maxw is None else min(maxw, w - x)
         if y == h - 1:
-            limit = min(limit, w - x - 1)  # avoid writing last cell
+            limit = min(limit, w - x - 1)  # avoid writing the last cell
         if limit <= 0:
             return
         s = "".join(c if c.isprintable() else "?" for c in s)[:limit]
@@ -474,16 +887,16 @@ class Explorer:
 
     def entry_attr(self, e):
         if e.path in self.marked:
-            return self.color(5) | curses.A_BOLD
+            return self.style("marked")
         if e.broken:
-            return self.color(4)
+            return self.style("broken")
         if e.is_dir:
-            return self.color(1) | curses.A_BOLD
+            return self.style("dir")
         if e.is_link:
-            return self.color(3)
+            return self.style("link")
         if e.mode & stat.S_IXUSR:
-            return self.color(2)
-        return 0
+            return self.style("exec")
+        return self.style("text")
 
     def draw(self):
         self.scr.erase()
@@ -501,16 +914,15 @@ class Explorer:
         header = f" {path}"
         if self.filter:
             header += f"  [filter: {self.filter}]"
-        self.safe_addstr(0, 0, header.ljust(w), self.color(6) | curses.A_BOLD)
+        self.safe_addstr(0, 0, header.ljust(w), self.style("header"))
 
-        # layout
         list_w = w if w < 60 else max(30, w * 45 // 100)
         lh = self.list_height()
         self.clamp()
 
         # list pane
         if not self.entries:
-            self.safe_addstr(1, 1, "(empty)" if not self.filter else "(no matches)", self.color(7))
+            self.safe_addstr(1, 1, "(empty)" if not self.filter else "(no matches)", self.style("dim"))
         for row in range(lh):
             i = self.top + row
             if i >= len(self.entries):
@@ -522,25 +934,24 @@ class Explorer:
             avail = list_w - 3 - len(size) - 1
             if len(name) > avail:
                 name = name[:max(1, avail - 1)] + "…"
-            line = f"{mark} {name.ljust(avail)} {size}"
             attr = self.entry_attr(e)
             if i == self.cursor:
-                attr |= curses.A_REVERSE
-            self.safe_addstr(1 + row, 0, line.ljust(list_w - 1), attr, maxw=list_w - 1)
+                line = f"{mark} {name.ljust(avail)} {size}"
+                self.safe_addstr(1 + row, 0, line.ljust(list_w - 1), self.cursor_attr(attr), maxw=list_w - 1)
+            else:
+                self.safe_addstr(1 + row, 0, f"{mark} {name}", attr, maxw=list_w - 1)
+                self.safe_addstr(1 + row, list_w - 1 - len(size), size, self.style("dim"))
 
         # preview pane
         if list_w < w:
             px = list_w + 1
             pw = w - px - 1
             for y in range(1, 1 + lh):
-                self.safe_addstr(y, list_w, "│", self.color(7))
+                self.safe_addstr(y, list_w, "│", self.style("border"))
             cur = self.current()
             if cur:
-                for row, (text, cp) in enumerate(self.preview_lines(cur, pw, lh)):
-                    attr = self.color(cp) if cp else 0
-                    if cp == 1:
-                        attr |= curses.A_BOLD
-                    self.safe_addstr(1 + row, px, text, attr, maxw=pw)
+                for row, (text, role) in enumerate(self.preview_lines(cur, lh)):
+                    self.safe_addstr(1 + row, px, text, self.style(role), maxw=pw)
 
         # status bar
         cur = self.current()
@@ -554,27 +965,50 @@ class Explorer:
             right += "  +hidden"
         if self.clipboard:
             right += f"  clip:{len(self.clipboard)}({self.clip_op})"
-        right += "  ?:help "
+        right += f"  {self.theme}"
+        help_keys = self.cfg.keys_for("help")
+        if help_keys:
+            right += f"  {help_keys[0]}:help"
+        right += " "
         bar = info.ljust(max(0, w - len(right))) + right
-        self.safe_addstr(h - 2, 0, bar[:w].ljust(w), self.color(6))
+        self.safe_addstr(h - 2, 0, bar[:w].ljust(w), self.style("status"))
 
-        # message line
         if self.message:
-            self.safe_addstr(h - 1, 0, self.message)
+            self.safe_addstr(h - 1, 0, self.message, self.style("error" if self.message_is_error else "message"))
         self.scr.refresh()
 
     def show_help(self):
-        self.scr.erase()
-        h, w = self.scr.getmaxyx()
-        self.safe_addstr(0, 0, " fx — keys ".ljust(w), self.color(6) | curses.A_BOLD)
-        for i, (k, d) in enumerate(HELP):
-            if 2 + i >= h - 1:
-                break
-            self.safe_addstr(2 + i, 2, k.ljust(24), curses.A_BOLD)
-            self.safe_addstr(2 + i, 26, d)
-        self.safe_addstr(h - 1, 0, "Press any key to return")
-        self.scr.refresh()
-        self.scr.get_wch()
+        rows = []
+        for action, _, desc in ACTIONS:
+            keys = self.cfg.keys_for(action)
+            rows.append((", ".join(keys) if keys else "(unbound)", desc))
+        rows.append(("", ""))
+        rows.append(("config", self.cfg.path))
+        offset = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self.safe_addstr(0, 0, " fx — keys ".ljust(w), self.style("header"))
+            body = h - 3
+            kw = min(28, max(len(k) for k, _ in rows) + 2)
+            for r in range(body):
+                i = offset + r
+                if i >= len(rows):
+                    break
+                k, d = rows[i]
+                self.safe_addstr(2 + r, 2, k, self.style("dir"), maxw=kw - 1)
+                self.safe_addstr(2 + r, 2 + kw, d, self.style("text"))
+            more = offset + body < len(rows)
+            self.safe_addstr(h - 1, 0, ("j/k to scroll, " if more or offset else "") + "any other key to return",
+                             self.style("dim"))
+            self.scr.refresh()
+            action = self.cfg.keymap.get(key_name(self.scr.get_wch()))
+            if action == "down" and more:
+                offset += 1
+            elif action == "up" and offset:
+                offset -= 1
+            elif action not in ("down", "up"):
+                return
 
     # ---------- main loop ----------
     def run(self):
@@ -586,87 +1020,125 @@ class Explorer:
                 continue
             except KeyboardInterrupt:
                 return
-            self.message = ""
-            n = len(self.entries)
-            lh = self.list_height()
-
-            if ch in ("q", "Q"):
-                return
-            elif ch in ("j", curses.KEY_DOWN):
-                self.cursor = min(n - 1, self.cursor + 1)
-            elif ch in ("k", curses.KEY_UP):
-                self.cursor = max(0, self.cursor - 1)
-            elif ch in ("g", curses.KEY_HOME):
-                self.cursor = 0
-            elif ch in ("G", curses.KEY_END):
-                self.cursor = n - 1
-            elif ch in (curses.KEY_NPAGE, "\x06", "\x04"):
-                self.cursor = min(n - 1, self.cursor + lh)
-            elif ch in (curses.KEY_PPAGE, "\x02", "\x15"):
-                self.cursor = max(0, self.cursor - lh)
-            elif ch in ("l", "\n", "\r", curses.KEY_ENTER, curses.KEY_RIGHT):
-                self.open_current()
-            elif ch in ("h", curses.KEY_LEFT, curses.KEY_BACKSPACE, "\x7f", "\b"):
-                self.go_parent()
-            elif ch == "~":
-                self.chdir(os.path.expanduser("~"))
-            elif ch == ".":
-                self.show_hidden = not self.show_hidden
-                self.load(select=self.current().name if self.current() else None)
-            elif ch == "s":
-                self.sort_mode = (self.sort_mode + 1) % len(SORT_MODES)
-                self.load(select=self.current().name if self.current() else None)
-            elif ch == "r":
-                self.sort_reverse = not self.sort_reverse
-                self.load(select=self.current().name if self.current() else None)
-            elif ch == "/":
-                f = self.prompt("/", self.filter)
-                self.filter = "" if f is None else f
-                self.load()
-            elif ch == "\x1b":
-                if self.filter:
-                    self.filter = ""
-                    self.load()
-                self.marked.clear()
-            elif ch == " ":
-                cur = self.current()
-                if cur:
-                    self.marked ^= {cur.path}
-                    self.cursor = min(n - 1, self.cursor + 1)
-            elif ch == "a":
-                self.new_file()
-            elif ch == "A":
-                self.new_dir()
-            elif ch == "R":
-                self.rename()
-            elif ch == "D":
-                self.delete()
-            elif ch == "y":
-                self.yank("copy")
-            elif ch == "x":
-                self.yank("cut")
-            elif ch == "p":
-                self.paste()
-            elif ch == "e":
-                cur = self.current()
-                if cur:
-                    self.edit(cur.path)
-            elif ch == "o":
-                cur = self.current()
-                if cur:
-                    self.open_system(cur.path)
-            elif ch == "!":
-                self.shell()
-            elif ch == "?":
-                self.show_help()
-            elif ch == curses.KEY_RESIZE:
+            if ch == curses.KEY_RESIZE:
                 curses.update_lines_cols()
+                self.clamp()
+                continue
+            self.message = ""
+            action = self.cfg.keymap.get(key_name(ch))
+            if action == "quit":
+                return
+            if action:
+                getattr(self, "do_" + action)()
             self.clamp()
+
+    # ---------- actions (one per entry in ACTIONS) ----------
+    def do_down(self):
+        self.cursor = min(len(self.entries) - 1, self.cursor + 1)
+
+    def do_up(self):
+        self.cursor = max(0, self.cursor - 1)
+
+    def do_top(self):
+        self.cursor = 0
+
+    def do_bottom(self):
+        self.cursor = len(self.entries) - 1
+
+    def do_page_down(self):
+        self.cursor = min(len(self.entries) - 1, self.cursor + self.list_height())
+
+    def do_page_up(self):
+        self.cursor = max(0, self.cursor - self.list_height())
+
+    def do_open(self):
+        self.open_current()
+
+    def do_parent(self):
+        self.go_parent()
+
+    def do_home(self):
+        self.chdir(os.path.expanduser("~"))
+
+    def do_filter(self):
+        f = self.prompt("/", self.filter)
+        self.filter = "" if f is None else f
+        self.load()
+
+    def do_clear(self):
+        if self.filter:
+            self.filter = ""
+            self.load()
+        self.marked.clear()
+
+    def do_toggle_hidden(self):
+        self.show_hidden = not self.show_hidden
+        self.reload_keep()
+
+    def do_sort(self):
+        self.sort_mode = (self.sort_mode + 1) % len(SORT_MODES)
+        self.reload_keep()
+
+    def do_reverse(self):
+        self.sort_reverse = not self.sort_reverse
+        self.reload_keep()
+
+    def do_mark(self):
+        cur = self.current()
+        if cur:
+            self.marked ^= {cur.path}
+            self.do_down()
+
+    def do_new_file(self):
+        self.new_file()
+
+    def do_new_dir(self):
+        self.new_dir()
+
+    def do_rename(self):
+        self.rename()
+
+    def do_copy(self):
+        self.yank("copy")
+
+    def do_cut(self):
+        self.yank("cut")
+
+    def do_paste(self):
+        self.paste()
+
+    def do_delete(self):
+        self.delete()
+
+    def do_edit(self):
+        cur = self.current()
+        if cur:
+            self.edit(cur.path)
+
+    def do_open_system(self):
+        cur = self.current()
+        if cur:
+            self.open_system(cur.path)
+
+    def do_shell(self):
+        self.run_external([os.environ.get("SHELL", "/bin/sh")])
+
+    def do_next_theme(self):
+        self.cycle_theme()
+
+    def do_pick_theme(self):
+        self.pick_theme()
+
+    def do_help(self):
+        self.show_help()
 
 
 def main():
     args = sys.argv[1:]
     choosedir = None
+    if "--dump-config" in args:
+        dump_config()
+        return
     if "--choosedir" in args:
         i = args.index("--choosedir")
         if i + 1 >= len(args):
@@ -680,11 +1152,12 @@ def main():
     if not os.path.isdir(start):
         sys.exit(f"fx: not a directory: {start}")
 
+    cfg = Config()
     os.environ.setdefault("ESCDELAY", "25")
     result = {}
 
     def wrapped(scr):
-        ex = Explorer(scr, start)
+        ex = Explorer(scr, start, cfg)
         ex.run()
         result["cwd"] = ex.cwd
 
