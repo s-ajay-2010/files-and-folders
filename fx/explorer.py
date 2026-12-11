@@ -195,6 +195,11 @@ class Explorer(View):
         """Run the do_<action> method for the key; tab, help, settings and
         quit have none here and are left to the shell."""
         action = self.cfg.keymap.action(name)
+        if action == "quit" and name == "esc" and (self.filter or self.marked):
+            # a stray Esc after filtering or marking shouldn't close fx
+            self.do_clear()
+            self.info("Cleared filter and marks; press Esc again to quit")
+            return True
         method = getattr(self, "do_" + action, None) if action else None
         if not method:
             return False

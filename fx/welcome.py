@@ -85,7 +85,7 @@ class Welcome:
                 ui.put(top + 6 + i, 4, line, ui.style("dim" if i > 2 else "text"))
 
         hint = " ↑↓ choose   Enter " + ("start" if self.page == 2 and self.finish_index == 3 else "select") \
-               + ("   Esc back" if self.page else "") + "   Ctrl-C quit"
+               + ("   Esc back" if self.page else "   Esc quit")
         ui.bar(h - 2, hint, "status")
         if self.msg:
             ui.message(self.msg, self.msg_err)
@@ -145,6 +145,8 @@ class Welcome:
             elif name in ("esc", "backspace", "left"):
                 if self.page:
                     self.page -= 1
+                elif name == "esc":
+                    return False  # Esc on the first page leaves fx
             elif name in ("enter", "right", "space"):
                 if self.activate(name):
                     return self.finish()

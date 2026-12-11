@@ -19,7 +19,7 @@ The first time you start fx, a welcome screen walks you through three steps:
 2. **Theme**: pick a colour theme. The screen changes as you move through the list.
 3. **Ready**: choose whether to show hidden files and whether to show the welcome screen every time fx starts. You can also customise keys here, then start fx.
 
-Nothing is saved until you choose **Start fx**. Run `fx --welcome` to see this screen again.
+Nothing is saved until you choose **Start fx**. Esc on the first step leaves without saving. Run `fx --welcome` to see this screen again.
 
 ## Tabs
 
@@ -30,7 +30,8 @@ The top bar shows three tabs and the current directory:
 ```
 
 - **Tab** / **Shift-Tab** cycle through the tabs. The key shown next to a tab opens it, and pressing that key again goes back to Files. In the classic keymap, Help is `F1` and Settings is `F11` or `Ctrl-K`.
-- **Esc** in Help or Settings goes back to Files.
+- **Esc** in Help or Settings goes back to Files. In Files, **Esc** quits fx. If a filter or marks are active, the first Esc clears them and the second quits. Esc inside a prompt or popup only cancels it.
+- To clear a filter and marks without quitting, press `c` (vim) or `Ctrl-L` (classic).
 - A `*` after a tab's name means it has unsaved changes. Switching tabs keeps them, and quitting asks first.
 
 ## Settings and colours
