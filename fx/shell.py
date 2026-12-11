@@ -67,7 +67,7 @@ class Shell:
 
     def display_path(self):
         home = os.path.expanduser("~")
-        path = self.explorer.cwd
+        path = self.explorer.location_display()
         if path == home or path.startswith(home + os.sep):
             path = "~" + path[len(home):]
         return path

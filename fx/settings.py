@@ -5,6 +5,7 @@ Saving writes a [theme:NAME] section to config.ini holding only the roles
 that differ from the theme it inherits from. Built-in themes are never
 changed: saving edits to one asks for a new theme name."""
 
+from . import pdf
 from .colors import edit_style, pick_color
 from .termcaps import RENDERER_LABELS, RENDERERS
 from .themes import ROLES, StyleSpec
@@ -27,6 +28,7 @@ OPTIONS = [
     ("welcome", "Show welcome screen at startup"),
     ("image_previews", "Picture previews"),
     ("image_renderer", "Picture renderer"),
+    ("pdf_preview", "PDF preview"),
     ("keymap", "Keymap"),
     ("theme", "Colour theme"),
 ]
@@ -68,6 +70,9 @@ class Settings(View):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
+        if key == "pdf_preview":
+            return {"auto": "auto (pages on kitty/sixel, else text) ▸", "page": "page picture ▸",
+                    "text": "text ▸"}[self.cfg.pdf_preview]
         if key == "image_renderer":
             r = self.cfg.image_renderer
             shown = f"auto → {RENDERER_LABELS[self.ui.caps.best]}" if r == "auto" else RENDERER_LABELS[r]
@@ -176,6 +181,17 @@ class Settings(View):
                 self.shell.explorer.show_hidden = value
                 self.shell.explorer.reload_keep()
             self.info(f"{dict(OPTIONS)[key]}: {'on' if value else 'off'}")
+        elif key == "pdf_preview":
+            order = ["auto", "page", "text"]
+            value = order[(order.index(self.cfg.pdf_preview) + 1) % 3]
+            try:
+                self.cfg.save_options(pdf_preview=value)
+            except OSError as e:
+                self.error(f"Not saved: {e.strerror}")
+                return
+            note = "" if value == "text" or pdf.can_render() else \
+                " (install poppler to render pages; showing text until then)"
+            self.info(f"PDF preview: {self.option_value('pdf_preview').rstrip(' ▸')}{note}")
         elif key == "image_renderer":
             labels = [RENDERER_LABELS[r] + ("  ✓ supported" if self.renderer_supported(r) else "")
                       for r in RENDERERS]

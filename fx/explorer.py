@@ -1,4 +1,8 @@
-"""The Files tab: the two-pane file browser."""
+"""The Files tab: the two-pane file browser.
+
+Besides real folders, it can be inside an archive (read-only): self.stack
+holds one Location per archive entered, so archives inside archives work.
+self.cwd always stays a real folder (the one holding the outermost archive)."""
 
 import curses
 import os
@@ -8,13 +12,25 @@ import subprocess
 import sys
 import time
 
-from . import fs
+import posixpath
+
+from . import fs, graphics, pdf, pdfview
+from .archives import ArchiveError, MemberCache, MemberEntry, is_archive, open_archive
 from .fs import SORT_MODES, human_size
-from . import graphics
-from .images import ImageLoader, is_image
+from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
-from .preview import PreviewCache
+from .preview import PreviewCache, archive_lines, bytes_preview
 from .view import View
+
+
+class Location:
+    """Where we are inside one archive."""
+
+    def __init__(self, archive, display, select):
+        self.archive = archive
+        self.display = display  # path shown in the top bar, e.g. ~/x/a.zip
+        self.prefix = ""        # folder inside the archive
+        self.select = select    # what to select when we leave it
 
 
 class Explorer(View):
@@ -33,23 +49,45 @@ class Explorer(View):
         self.marked = set()
         self.clipboard = []
         self.clip_op = None
-        self.remember = {}  # directory -> last selected name
+        self.remember = {}  # location -> last selected name
         self.preview = PreviewCache()
         self.images = ImageLoader()
+        self.stack = []  # Locations inside archives, innermost last
+        self.member_cache = MemberCache()
         if cfg.warnings:
             more = f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""
             self.error(cfg.warnings[0] + more)
         self.load()
 
     # ---------- directory state ----------
+    @property
+    def loc(self):
+        return self.stack[-1] if self.stack else None
+
+    def location_key(self):
+        loc = self.loc
+        return (loc.archive.path, loc.prefix) if loc else self.cwd
+
+    def location_display(self):
+        loc = self.loc
+        if not loc:
+            return self.cwd
+        return loc.display + ("/" + loc.prefix if loc.prefix else "")
+
     def load(self, select=None):
-        entries, err = fs.list_entries(self.cwd, self.show_hidden, self.filter,
-                                       SORT_MODES[self.sort_mode], self.sort_reverse)
-        if err:
-            self.error(err)
+        loc = self.loc
+        if loc:
+            members = [MemberEntry(loc.archive, m, self.member_cache) for m in loc.archive.children(loc.prefix)]
+            entries = fs.arrange(members, self.show_hidden, self.filter,
+                                 SORT_MODES[self.sort_mode], self.sort_reverse)
+        else:
+            entries, err = fs.list_entries(self.cwd, self.show_hidden, self.filter,
+                                           SORT_MODES[self.sort_mode], self.sort_reverse)
+            if err:
+                self.error(err)
         self.entries = entries
         self.marked &= {e.path for e in entries}
-        target = select or self.remember.get(self.cwd)
+        target = select or self.remember.get(self.location_key())
         self.cursor = 0
         if target:
             for i, e in enumerate(entries):
@@ -66,10 +104,11 @@ class Explorer(View):
         return self.entries[self.cursor] if 0 <= self.cursor < len(self.entries) else None
 
     def selection(self):
+        """The marked entries, or the one under the cursor."""
         if self.marked:
-            return [e.path for e in self.entries if e.path in self.marked]
+            return [e for e in self.entries if e.path in self.marked]
         cur = self.current()
-        return [cur.path] if cur else []
+        return [cur] if cur else []
 
     def list_height(self):
         h, _ = self.ui.size()
@@ -93,14 +132,63 @@ class Explorer(View):
         if not os.access(path, os.R_OK | os.X_OK):
             self.error(f"Permission denied: {path}")
             return
-        cur = self.current()
-        if cur:
-            self.remember[self.cwd] = cur.name
+        self.remember_here()
+        self.stack = []  # going to a real folder leaves any archive
         self.cwd = path
         self.filter = ""
         self.marked.clear()
         self.top = 0
         self.load(select)
+
+    def remember_here(self):
+        cur = self.current()
+        if cur:
+            self.remember[self.location_key()] = cur.name
+
+    # ---------- archives ----------
+    def enter_archive(self, entry):
+        self.ui.message("opening archive…")
+        self.ui.scr.refresh()
+        try:
+            archive = open_archive(entry.local_path())
+        except (ArchiveError, OSError) as e:
+            self.error(f"Cannot open {entry.name}: {getattr(e, 'strerror', None) or e}")
+            return
+        self.remember_here()
+        if entry.in_archive:
+            display = self.location_display() + "/" + entry.name
+        else:
+            display = os.path.join(self.cwd, entry.name)
+        self.stack.append(Location(archive, display, entry.name))
+        self.filter = ""
+        self.marked.clear()
+        self.top = 0
+        self.load()
+        count, total = archive.summary()
+        self.info(f"Inside {archive.kind} archive: {count} file{'s' if count != 1 else ''}, {human_size(total)} (read-only; "
+                  f"copy files out with y and p)")
+
+    def set_prefix(self, prefix, select=None):
+        self.remember_here()
+        self.loc.prefix = prefix
+        self.filter = ""
+        self.marked.clear()
+        self.top = 0
+        self.load(select)
+
+    def leave_archive(self):
+        self.remember_here()
+        loc = self.stack.pop()
+        self.filter = ""
+        self.marked.clear()
+        self.load(select=loc.select)
+
+    def read_only(self, what):
+        """True (with a message) when inside an archive, where nothing can change."""
+        if self.loc:
+            self.error(f"Can't {what} inside an archive: it's read-only. Copy files out with y, then p.")
+            return True
+        return False
 
     # ---------- external programs ----------
     def run_external(self, argv):
@@ -120,6 +208,18 @@ class Explorer(View):
     def edit(self, path):
         editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
         self.run_external(editor.split() + [path])
+
+    def local_copy(self, entry):
+        """A real path for entry, extracting it from its archive if needed."""
+        if not entry.in_archive:
+            return entry.path
+        try:
+            path = entry.local_path()
+        except (ArchiveError, OSError) as e:
+            self.error(f"Cannot extract {entry.name}: {getattr(e, 'strerror', None) or e}")
+            return None
+        self.info(f"Opened a read-only temporary copy of {entry.name}")
+        return path
 
     # ---------- drawing ----------
     def entry_role(self, e):
@@ -174,11 +274,41 @@ class Explorer(View):
         for y in range(1, 1 + lh):
             ui.put(y, list_w, "│", ui.style("border"))
         cur = self.current()
-        if cur and self.can_show_picture(cur):
-            self.draw_picture(cur, 1, px, w - px - 1, lh)
-        elif cur:
+        cols = w - px - 1
+        if not cur:
+            return
+        if self.can_show_picture(cur):
+            self.draw_picture(cur, 1, px, cols, lh)
+        elif not cur.is_dir and pdf.is_pdf(cur.name):
+            pdfview.draw_preview(self, cur, 1, px, cols, lh)
+        elif not cur.is_dir and is_archive(cur.name):
+            key = ("archive", cur.path, cur.mtime, lh)
+            self.draw_lines(key, lambda: ImageResult(lines=archive_lines(open_archive(cur.local_path()), lh)),
+                            1, px, cols, lh)
+        elif cur.in_archive and cur.is_dir:
+            names = sorted(cur.archive.children(cur.member.name), key=lambda m: (not m.is_dir, m.name.lower()))
+            lines = [(posixpath.basename(m.name) + ("/" if m.is_dir else ""), "dir" if m.is_dir else "text")
+                     for m in names[:lh]] or [("(empty)", "dim")]
+            for row, (text, role) in enumerate(lines):
+                ui.put(1 + row, px, text, ui.style(role), maxw=cols)
+        elif cur.in_archive:
+            key = ("member", cur.path, cur.mtime, lh)
+            self.draw_lines(key, lambda: ImageResult(lines=bytes_preview(cur.head(), cur.size, lh)),
+                            1, px, cols, lh)
+        else:
             for row, (text, role) in enumerate(self.preview.get(cur, lh, self.show_hidden)):
-                ui.put(1 + row, px, text, ui.style(role), maxw=w - px - 1)
+                ui.put(1 + row, px, text, ui.style(role), maxw=cols)
+
+    def draw_lines(self, key, build, y, x, cols, rows):
+        """Text built in the background (archive listings, members inside archives)."""
+        ui = self.ui
+        result = self.images.request(key, build)
+        if result is None:
+            ui.put(y, x, "reading…", ui.style("dim"), maxw=cols)
+            return
+        lines = result.lines if not result.error else [(f"no preview: {result.error}", "dim")]
+        for row, (text, role) in enumerate(lines[:rows]):
+            ui.put(y + row, x, text, ui.style(role), maxw=cols)
 
     # ---------- pictures ----------
     def picture_mode(self):
@@ -194,8 +324,10 @@ class Explorer(View):
         return (self.cfg.image_previews and not entry.is_dir and not entry.broken
                 and is_image(entry.name) and self.picture_mode() is not None)
 
-    def draw_picture(self, entry, y, x, cols, rows, center=False):
-        """An info line, then the picture below it (decoded in the background)."""
+    def draw_picture(self, entry, y, x, cols, rows, center=False, page=None):
+        """An info line, then the picture below it (decoded in the background).
+
+        page: draw that page of a PDF instead of a picture file."""
         ui = self.ui
         if cols < 2 or rows < 2:
             return
@@ -203,16 +335,26 @@ class Explorer(View):
         cell_px = ui.caps.cell_px
         colors, budget = ui.painter.colors, ui.painter.image_budget()
         box = (cols, rows - 1)
-        key = (entry.path, entry.mtime, mode, box, cell_px, colors, budget)
-        result = self.images.request(key, lambda: graphics.build(entry.path, mode, *box, cell_px,
-                                                                 colors, budget))
+        key = (entry.path, entry.mtime, mode, box, cell_px, colors, budget, page)
+
+        def job():
+            src = entry.local_path()  # extracts archive members on this worker thread
+            if page is None:
+                return graphics.build(src, mode, *box, cell_px, colors, budget)
+            cw, ch = cell_px or (8, 16)
+            png = pdf.render_page(src, page, max(box[0] * cw, box[1] * ch))
+            result = graphics.build(png, mode, *box, cell_px, colors, budget)
+            result.info = pdfview._info_line(pdf.info(src), page)
+            return result
+
+        result = self.images.request(key, job)
         if result is None:
             ui.put(y, x, "loading picture…", ui.style("dim"), maxw=cols)
         elif result.error:
             ui.put(y, x, f"no preview: {result.error}", ui.style("dim"), maxw=cols)
             ui.put(y + 1, x, human_size(entry.size), ui.style("dim"), maxw=cols)
         else:
-            info = f"{result.info}  ·  {human_size(entry.size)}"
+            info = result.info if page else f"{result.info}  ·  {human_size(entry.size)}"
             ui.put(y, x + (max(0, (cols - len(info)) // 2) if center else 0), info, ui.style("dim"), maxw=cols)
             width = result.size[0]
             left = x + (max(0, (cols - width) // 2) if center else 0)
@@ -261,6 +403,8 @@ class Explorer(View):
             right += "  +hidden"
         if self.clipboard:
             right += f"  clip:{len(self.clipboard)}({self.clip_op})"
+        if self.loc:
+            right += f"  [{self.loc.archive.kind}, read-only]"
         right += f"  {self.ui.painter.name} "
         self.ui.bar(h - 2, (left.ljust(max(0, w - len(right))) + right)[:w], "status")
 
@@ -302,17 +446,34 @@ class Explorer(View):
 
     def do_open(self):
         e = self.current()
-        if e and e.is_dir:
-            self.chdir(e.path)
-        elif e and self.can_show_picture(e):
+        if not e:
+            return
+        if e.is_dir:
+            if e.in_archive:
+                self.set_prefix(e.member.name)
+            else:
+                self.chdir(e.path)
+        elif is_archive(e.name):
+            self.enter_archive(e)
+        elif self.can_show_picture(e):
             self.view_picture(e)
-        elif e:
-            self.edit(e.path)
+        elif pdf.is_pdf(e.name):
+            pdfview.view(self, e)
+        else:
+            path = self.local_copy(e)
+            if path:
+                self.edit(path)
 
     def do_parent(self):
-        parent = os.path.dirname(self.cwd)
-        if parent != self.cwd:
-            self.chdir(parent, select=os.path.basename(self.cwd))
+        loc = self.loc
+        if loc and loc.prefix:
+            self.set_prefix(posixpath.dirname(loc.prefix), select=posixpath.basename(loc.prefix))
+        elif loc:
+            self.leave_archive()
+        else:
+            parent = os.path.dirname(self.cwd)
+            if parent != self.cwd:
+                self.chdir(parent, select=os.path.basename(self.cwd))
 
     def do_home(self):
         self.chdir(os.path.expanduser("~"))
@@ -364,10 +525,12 @@ class Explorer(View):
             self.do_down()
 
     def do_new_file(self):
-        self._create("New file: ", fs.make_file, "")
+        if not self.read_only("create files"):
+            self._create("New file: ", fs.make_file, "")
 
     def do_new_dir(self):
-        self._create("New directory: ", fs.make_dir, "/")
+        if not self.read_only("create folders"):
+            self._create("New directory: ", fs.make_dir, "/")
 
     def _create(self, label, make, suffix):
         name = self.ui.prompt(label)
@@ -386,7 +549,7 @@ class Explorer(View):
 
     def do_rename(self):
         e = self.current()
-        if not e:
+        if not e or self.read_only("rename"):
             return
         name = self.ui.prompt("Rename to: ", e.name)
         if name is None or name == e.name:
@@ -406,23 +569,36 @@ class Explorer(View):
         self._yank("copy")
 
     def do_cut(self):
-        self._yank("cut")
+        if not self.read_only("cut (move) files"):
+            self._yank("cut")
 
     def _yank(self, op):
-        paths = self.selection()
-        if not paths:
+        entries = self.selection()
+        if not entries:
             return
-        self.clipboard, self.clip_op = paths, op
+        self.clipboard, self.clip_op = entries, op
         self.marked.clear()
         paste = self.cfg.keymap.keys_for("paste")
         hint = f" — press {display_key(paste[0])} to paste" if paste else ""
-        self.info(f"{'Copied' if op == 'copy' else 'Cut'} {len(paths)} item(s){hint}")
+        self.info(f"{'Copied' if op == 'copy' else 'Cut'} {len(entries)} item(s){hint}")
 
     def do_paste(self):
         if not self.clipboard:
             self.error("Clipboard is empty")
             return
-        done, errors, last = fs.paste_paths(self.clipboard, self.clip_op, self.cwd)
+        if self.read_only("paste"):
+            return
+        real = [e.path for e in self.clipboard if not e.in_archive]
+        members = [e for e in self.clipboard if e.in_archive]
+        done, errors, last = fs.paste_paths(real, self.clip_op, self.cwd) if real else (0, [], None)
+        for e in members:  # extract out of the archive
+            dest = fs.unique_dest(self.cwd, e.name)
+            try:
+                e.archive.extract(e.member.name, dest)
+                done += 1
+                last = os.path.basename(dest)
+            except (ArchiveError, OSError) as ex:
+                errors.append(f"{e.name}: {getattr(ex, 'strerror', None) or ex}")
         if self.clip_op == "cut":
             self.clipboard, self.clip_op = [], None
         msg = f"Pasted {done} item(s)"
@@ -430,7 +606,9 @@ class Explorer(View):
         self.load(select=last)
 
     def do_delete(self):
-        paths = self.selection()
+        if self.read_only("delete"):
+            return
+        paths = [e.path for e in self.selection()]
         if not paths:
             return
         what = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} items"
@@ -445,7 +623,11 @@ class Explorer(View):
 
     def do_edit(self):
         cur = self.current()
-        if cur:
+        if cur and not cur.is_dir:
+            path = self.local_copy(cur)
+            if path:
+                self.edit(path)
+        elif cur:
             self.edit(cur.path)
 
     def do_open_system(self):
@@ -456,7 +638,12 @@ class Explorer(View):
         if not shutil.which(opener):
             self.error(f"{opener} not found")
             return
-        subprocess.Popen([opener, cur.path], stdout=subprocess.DEVNULL,
+        path = self.local_copy(cur) if not cur.is_dir or not cur.in_archive else None
+        if not path:
+            if cur.in_archive and cur.is_dir:
+                self.error("Can't open a folder inside an archive with another program")
+            return
+        subprocess.Popen([opener, path], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
         self.info(f"Opened {cur.name}")
 

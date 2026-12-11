@@ -39,9 +39,14 @@ class Entry:
             self.mtime = st.st_mtime
             self.mode = st.st_mode
 
+    in_archive = False
+
     @property
     def is_exec(self):
         return bool(self.mode & stat.S_IXUSR) and not self.is_dir
+
+    def local_path(self):
+        return self.path
 
 
 def list_entries(directory, show_hidden=False, name_filter="", sort_mode="name", reverse=False):
@@ -56,16 +61,25 @@ def list_entries(directory, show_hidden=False, name_filter="", sort_mode="name",
     if name_filter:
         f = name_filter.lower()
         names = [n for n in names if f in n.lower()]
-    entries = [Entry(directory, n) for n in names]
+    return arrange([Entry(directory, n) for n in names], True, "", sort_mode, reverse), error
+
+
+def arrange(entries, show_hidden=False, name_filter="", sort_mode="name", reverse=False):
+    """Filter and sort entries (anything with name/size/mtime/is_dir); folders first."""
+    if not show_hidden:
+        entries = [e for e in entries if not e.name.startswith(".")]
+    if name_filter:
+        f = name_filter.lower()
+        entries = [e for e in entries if f in e.name.lower()]
     if sort_mode == "size":
         key = lambda e: (e.size, e.name.lower())
     elif sort_mode == "modified":
         key = lambda e: (e.mtime, e.name.lower())
     else:
         key = lambda e: e.name.lower()
-    entries.sort(key=key, reverse=reverse)
+    entries = sorted(entries, key=key, reverse=reverse)
     entries.sort(key=lambda e: not e.is_dir)
-    return entries, error
+    return entries
 
 
 def check_name(name):

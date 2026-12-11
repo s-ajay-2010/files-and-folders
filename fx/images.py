@@ -19,6 +19,8 @@ import threading
 import zlib
 from collections import Counter, OrderedDict
 
+from .errors import PreviewError
+
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jpe", ".gif", ".bmp", ".webp", ".tif", ".tiff",
               ".ppm", ".pgm", ".pnm", ".ico", ".heic", ".heif", ".avif", ".tga", ".jxl"}
 BUILTIN_EXTS = {".png", ".bmp", ".ppm", ".pgm", ".pnm"}
@@ -27,7 +29,7 @@ BACKGROUND_RGBA = BACKGROUND + (255,)
 BUILTIN_MAX_PIXELS = 4_000_000  # pure-Python PNG decoding is slow beyond this
 
 
-class ImageError(Exception):
+class ImageError(PreviewError):
     pass
 
 
@@ -481,11 +483,13 @@ class ImageResult:
 
     cells:   rows of (fg, bg) palette indices, drawn through curses
     payload: bytes / data for a renderer that writes to the terminal itself
-    size:    (cols, rows) the picture occupies on screen"""
+    size:    (cols, rows) the picture occupies on screen
+    lines:   [(text, theme role)] for text previews built in the background"""
 
-    def __init__(self, cells=None, payload=None, size=(0, 0), info="", error=""):
+    def __init__(self, cells=None, payload=None, size=(0, 0), info="", error="", lines=None):
         self.cells, self.payload, self.size = cells, payload, size
         self.info, self.error = info, error
+        self.lines = lines  # [(text, role)] for text previews built in the background
 
 
 class ImageLoader:
@@ -528,7 +532,7 @@ class ImageLoader:
             key, build = job
             try:
                 result = build()
-            except ImageError as e:
+            except PreviewError as e:  # pictures, archives, PDFs: a readable message
                 result = ImageResult(error=str(e))
             except Exception as e:  # never let a bad file kill the worker
                 result = ImageResult(error=f"cannot preview ({e.__class__.__name__}: {e})")

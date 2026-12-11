@@ -43,8 +43,13 @@ def _file_preview(entry, height):
             data = f.read(PREVIEW_BYTES)
     except OSError as ex:
         return [(ex.strerror or "unreadable", "error")]
+    return bytes_preview(data, entry.size, height)
+
+
+def bytes_preview(data, size, height):
+    """Text preview of the first bytes of a file."""
     if b"\x00" in data:
-        return [(f"binary file, {human_size(entry.size)}", "dim")]
+        return [(f"binary file, {human_size(size)}", "dim")]
     text = data.decode("utf-8", errors="replace").expandtabs(4)
     out = []
     for line in text.splitlines():
@@ -52,6 +57,25 @@ def _file_preview(entry, height):
         if len(out) >= height:
             break
     return out or [("(empty file)", "dim")]
+
+
+def text_lines(text, height, role="text"):
+    out = [(line.expandtabs(4), role) for line in text.splitlines()[:height]]
+    return out or [("(no text)", "dim")]
+
+
+def archive_lines(archive, height):
+    """A summary of an archive, then its top-level contents."""
+    count, total = archive.summary()
+    out = [(f"{archive.kind} archive · {count} file{'s' if count != 1 else ''} · "
+            f"{human_size(total)} unpacked", "dim"), ("", "text")]
+    top = sorted(archive.children(""), key=lambda m: (not m.is_dir, m.name.lower()))
+    for m in top[:max(0, height - 3)]:
+        out.append((m.name + "/" if m.is_dir else m.name, "dir" if m.is_dir else "text"))
+    if len(top) > height - 3 > 0:
+        out.append((f"… {len(top) - (height - 3)} more", "dim"))
+    out.append(("Enter to look inside", "dim"))
+    return out
 
 
 class PreviewCache:

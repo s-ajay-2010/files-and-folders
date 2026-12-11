@@ -1,6 +1,6 @@
 # fx — terminal file explorer
 
-A two-pane terminal file explorer with text and picture previews, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
+A two-pane terminal file explorer with text, picture and PDF previews, browsing inside archives, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
 
 ```sh
 ./bin/fx [DIR]
@@ -52,6 +52,49 @@ Pictures are decoded and encoded on a background thread, so moving through a fol
 
 To turn picture previews off, go to **Settings → Picture previews**, or set `image_previews = no`.
 
+## PDFs
+
+When the selected file is a PDF, the preview pane shows its page count, title and author, then page 1. Press **Enter** to open the page viewer:
+
+| Key | In the PDF viewer |
+|---|---|
+| `←` / `→` (`h` / `l`, Space, PgUp/PgDn) | previous / next page |
+| `g` / `G` | first / last page |
+| `t` | switch between the page picture and its text |
+| `j` / `k` | scroll the text (in page mode, change page) |
+| any other key | back to the file list |
+
+**Settings → PDF preview** chooses what you see first:
+- `auto` (the default) shows page pictures where the terminal displays real pixels (kitty, sixel), and text elsewhere, because a whole page in character blocks is too small to read.
+- `page` always shows the page picture.
+- `text` always shows the text.
+
+| Tool | Used for |
+|---|---|
+| Poppler: `pdfinfo`, `pdftotext`, `pdftoppm` (or `pdftocairo`) | page count and metadata, text with layout, page pictures |
+| Ghostscript (`gs`) | page pictures when Poppler's renderers are missing |
+| built-in parser (standard library) | page count, title, author and text of simple PDFs when Poppler is missing |
+
+## Inside archives
+
+Press **Enter** on an archive to browse it like a folder. The preview pane shows how many files it holds, their total unpacked size, and its top-level contents.
+
+| Kind | Extensions | Needs |
+|---|---|---|
+| zip family | `.zip .jar .war .apk .whl .epub .cbz .xpi .docx .xlsx .pptx .odt .ods .odp …` | nothing (standard library) |
+| tar family | `.tar .tar.gz .tgz .tar.bz2 .tar.xz .txz .tar.zst` | nothing (zstd needs Python 3.14+) |
+| single compressed file | `.gz .bz2 .xz .lzma .zst` | nothing |
+| 7-Zip | `.7z .rar .iso .cab .deb .rpm .cpio .arj .lzh .wim .msi .dmg` | the `7z` program |
+
+Inside an archive:
+- Text files, pictures and PDFs preview as usual. Folders open with **Enter**, and **Backspace** / `h` goes back up and leaves the archive at the top. Archives inside archives open the same way, and the top bar shows the full path (for example `~/x/nested.zip/inner.zip/img`).
+- **Enter** or `e` on a file opens a *read-only temporary copy* in your editor. `o` opens it with the system default app.
+- To get files out, press `y` (on a file, a folder or marked entries), go to a real folder, and press `p`. Folders are extracted with everything in them.
+- Archives are never changed. Rename, delete, cut, paste and new file/folder are refused there with a message.
+- Member names containing `..` or a leading `/` are cleaned, so extracting can't write outside the folder you paste into. Encrypted members say "encrypted" instead of a preview.
+
+Extracted temporary copies go in a private folder that is deleted when fx exits.
+
 ## Tabs
 
 The top bar shows three tabs and the current directory:
@@ -69,7 +112,7 @@ The top bar shows three tabs and the current directory:
 
 The **Settings** tab has two sections.
 
-**General**: show hidden files, show the welcome screen at startup, picture previews, picture renderer, keymap and colour theme. Changes are saved as soon as you make them.
+**General**: show hidden files, show the welcome screen at startup, picture previews, picture renderer, PDF preview, keymap and colour theme. Changes are saved as soon as you make them.
 
 **Colours**: every part of the screen the current theme styles, each with a live sample:
 
@@ -163,6 +206,10 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/fs.py` | listing, copying, moving and deleting files (no curses) |
 | `fx/preview.py` | text preview pane contents |
 | `fx/images.py` | picture decoders (Pillow, ImageMagick, built-in), sizing, colour matching, background loader (no curses) |
+| `fx/archives.py` | read-only zip / tar / single-file / 7z access, member entries, temporary extraction cache |
+| `fx/pdf.py` | PDF info, text and page pictures (Poppler, Ghostscript or a built-in parser) |
+| `fx/pdfview.py` | PDF preview and the full-screen page viewer |
+| `fx/errors.py` | the shared error type whose message previews show as-is |
 | `fx/graphics.py` | picture renderers: kitty, sixel, true-colour quadrant blocks, 256-colour cells (no curses) |
 | `fx/termcaps.py` | asks the terminal at startup what it can draw |
 

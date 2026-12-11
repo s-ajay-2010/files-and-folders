@@ -41,6 +41,10 @@ class Config:
         self.show_hidden = self._bool(opts, "show_hidden", False)
         self.welcome = self._bool(opts, "welcome", False)
         self.image_previews = self._bool(opts, "image_previews", True)
+        self.pdf_preview = opts.get("pdf_preview", "auto").strip()
+        if self.pdf_preview not in ("auto", "page", "text"):
+            self.warnings.append("config: pdf_preview must be auto, page or text")
+            self.pdf_preview = "auto"
         self.image_renderer = opts.get("image_renderer", "auto").strip()
         if self.image_renderer not in ("auto", "kitty", "sixel", "truecolor", "256"):
             self.warnings.append(f"config: unknown image_renderer '{self.image_renderer}'")
@@ -213,6 +217,9 @@ def default_config_text():
            "image_previews = yes",
            "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
            "image_renderer = auto",
+           "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),",
+           ";   page (always a picture of page 1, needs poppler) or text",
+           "pdf_preview = auto",
            "; show the welcome screen every time fx starts",
            "welcome = no", "",
            "; Extra keybindings on top of the keymap: action = key, key, ...",
