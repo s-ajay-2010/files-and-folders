@@ -39,12 +39,38 @@ def is_image(name):
 # Fitting and colour mapping
 # ---------------------------------------------------------------------------
 
+class Target:
+    """How big a decoded picture should be.
+
+    max_w, max_h: the box, in target pixels
+    px_aspect:    target pixel height / width (2.0 for a quadrant-block
+                  pixel, about 1.0 for half blocks and real pixels)
+    enlarge:      'fit' scales small pictures up to the box; 'integer'
+                  enlarges smoothly up to 2x, then only by whole factors
+    sharpen:      a light sharpen after shrinking (helps block renderers)"""
+
+    def __init__(self, max_w, max_h, px_aspect=1.0, enlarge="fit", sharpen=False):
+        self.max_w, self.max_h = max(1, int(max_w)), max(1, int(max_h))
+        self.px_aspect, self.enlarge, self.sharpen = px_aspect, enlarge, sharpen
+
+    def size(self, w, h):
+        """Target size for a w x h source, keeping its shape on screen."""
+        if w <= 0 or h <= 0:
+            return 1, 1
+        eff_h = h / self.px_aspect
+        scale = min(self.max_w / w, self.max_h / eff_h)
+        if scale >= 2 and self.enlarge == "integer":
+            scale = float(int(scale))  # big enlargements: whole steps keep pixel art crisp
+        return (max(1, min(self.max_w, int(w * scale))),
+                max(1, min(self.max_h, int(eff_h * scale))))
+
+    def key(self):
+        return (self.max_w, self.max_h, round(self.px_aspect, 3), self.enlarge, self.sharpen)
+
+
 def fit(w, h, max_w, max_h):
     """Largest size with w:h aspect that fits in max_w x max_h (may enlarge)."""
-    if w <= 0 or h <= 0:
-        return 1, 1
-    scale = min(max_w / w, max_h / h)
-    return max(1, int(w * scale)), max(1, int(h * scale))
+    return Target(max_w, max_h).size(w, h)
 
 
 _LEVELS = [0, 95, 135, 175, 215, 255]
@@ -125,62 +151,58 @@ def limit_pairs(cells, budget, ncolors):
     return [[mapping[c] for c in row] for row in cells]
 
 
-def to_cells(pixels, width, height, ncolors, half=True):
-    """RGB rows -> rows of (fg, bg) colour indices, one entry per terminal cell.
-
-    half=True: two pixel rows per cell (needs many colour pairs).
-    half=False: one pixel row per cell, drawn as background only."""
+def to_cells(rgb, width, height, ncolors):
+    """Flat RGB bytes -> rows of (fg, bg) palette indices, two pixel rows per
+    cell (fg = top pixel, bg = bottom pixel; -1 below the last row)."""
     q = make_quantizer(ncolors)
     cells = []
-    if half:
-        for y in range(0, height, 2):
-            top = pixels[y]
-            bottom = pixels[y + 1] if y + 1 < height else None
-            row = []
-            for x in range(width):
-                fg = q(*top[x])
-                bg = q(*bottom[x]) if bottom else -1
-                row.append((fg, bg))
-            cells.append(row)
-    else:
-        for y in range(height):
-            cells.append([(q(*p), q(*p)) for p in pixels[y]])
+    for y in range(0, height, 2):
+        top = y * width * 3
+        bottom = (y + 1) * width * 3 if y + 1 < height else None
+        row = []
+        for x in range(width):
+            i = top + 3 * x
+            fg = q(rgb[i], rgb[i + 1], rgb[i + 2])
+            if bottom is None:
+                bg = -1
+            else:
+                k = bottom + 3 * x
+                bg = q(rgb[k], rgb[k + 1], rgb[k + 2])
+            row.append((fg, bg))
+        cells.append(row)
     return cells
 
 
 # ---------------------------------------------------------------------------
-# Decoders: each returns (pixels, width, height, (orig_w, orig_h), format)
-# where pixels is a list of rows of (r, g, b) at the fitted size.
+# Decoders: each returns (rgb, width, height, (orig_w, orig_h), format) where
+# rgb is flat bytes (3 per pixel) already resized for the Target.
 # ---------------------------------------------------------------------------
 
-def _decode_pillow(path, max_w, max_h):
+def _decode_pillow(path, target):
     try:
-        from PIL import Image, ImageOps
+        from PIL import Image, ImageFilter, ImageOps
     except ImportError:
         raise ImageError("Pillow not installed")
+    resampling = getattr(Image, "Resampling", Image)
     try:
         with Image.open(path) as img:
             fmt = img.format or "?"
             orig = img.size
-            tw, th = fit(*orig, max_w, max_h)
-            if hasattr(img, "draft") and fmt == "JPEG":
-                img.draft("RGB", (tw * 2, th * 2))  # fast JPEG downscale while decoding
+            if fmt == "JPEG":  # let the JPEG decoder skip detail we won't show
+                tw, th = target.size(*orig)
+                img.draft("RGB", (tw * 2, int(th * target.px_aspect) * 2))
             img = ImageOps.exif_transpose(img)
-            tw, th = fit(*img.size, max_w, max_h)
             if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
-                img = img.convert("RGBA")
-                bg = Image.new("RGBA", img.size, BACKGROUND_RGBA)
-                img = Image.alpha_composite(bg, img)
-            resample = getattr(getattr(Image, "Resampling", Image), "BOX", 4)
-            img = img.convert("RGB").resize((tw, th), resample)
-            data = img.tobytes()
-    except ImageError:
-        raise
+                img = Image.alpha_composite(Image.new("RGBA", img.size, BACKGROUND_RGBA), img.convert("RGBA"))
+            img = img.convert("RGB")
+            tw, th = target.size(*img.size)
+            shrinking = tw < img.size[0]
+            img = img.resize((tw, th), resampling.LANCZOS if shrinking else resampling.NEAREST)
+            if target.sharpen and shrinking:
+                img = img.filter(ImageFilter.UnsharpMask(radius=0.8, percent=70, threshold=2))
+            return img.tobytes(), tw, th, orig, fmt
     except Exception as e:  # Pillow raises many kinds
         raise ImageError(str(e) or e.__class__.__name__)
-    rows = [[tuple(data[(y * tw + x) * 3:(y * tw + x) * 3 + 3]) for x in range(tw)] for y in range(th)]
-    return rows, tw, th, orig, fmt
-
 
 
 def _magick_cmd():
@@ -191,67 +213,74 @@ def _magick_cmd():
     return None
 
 
-def _decode_magick(path, max_w, max_h):
+def _decode_magick(path, target):
     cmd = _magick_cmd()
     if not cmd:
         raise ImageError("ImageMagick not installed")
-    identify = (["magick", "identify"] if cmd == ["magick"] else ["identify"])
+    identify = ["magick", "identify"] if cmd == ["magick"] else ["identify"]
     try:
         out = subprocess.run(identify + ["-format", "%w %h %m\n", path + "[0]"], capture_output=True,
                              timeout=10, check=True).stdout.decode(errors="replace").split()
         orig, fmt = (int(out[0]), int(out[1])), out[2]
+        tw, th = target.size(*orig)
+        resize = ["-sample" if tw > orig[0] else "-resize", f"{tw}x{th}!"]
+        sharpen = ["-unsharp", "0x0.8+0.7+0.02"] if target.sharpen and tw < orig[0] else []
         bg = "#%02x%02x%02x" % BACKGROUND
-        ppm = subprocess.run(cmd + [path + "[0]", "-auto-orient", "-background", bg, "-flatten",
-                                    "-resize", f"{max_w}x{max_h}", "-depth", "8", "ppm:-"],
+        ppm = subprocess.run(cmd + [path + "[0]", "-auto-orient", "-background", bg, "-flatten"]
+                             + resize + sharpen + ["-depth", "8", "ppm:-"],
                              capture_output=True, timeout=20, check=True).stdout
     except (subprocess.SubprocessError, OSError, ValueError, IndexError) as e:
         raise ImageError(f"ImageMagick could not read it ({e.__class__.__name__})")
-    pixels, w, h = _parse_pnm(ppm)
-    # ImageMagick only fits; enlarge small pictures the same way the other decoders do
-    tw, th = fit(w, h, max_w, max_h)
-    if (tw, th) != (w, h):
-        pixels = scale(pixels, w, h, tw, th)
-    return pixels, tw, th, orig, fmt
+    rows, w, h = _parse_pnm(ppm)
+    if (w, h) != (tw, th):  # -auto-orient may have swapped the sides
+        tw, th = target.size(w, h)
+        rows = scale(rows, w, h, tw, th)
+    return rows_to_bytes(rows), tw, th, orig, fmt
 
 
-def _decode_builtin(path, max_w, max_h):
+def _decode_builtin(path, target):
     ext = os.path.splitext(path)[1].lower()
     with open(path, "rb") as f:
         data = f.read()
     if data[:8] == b"\x89PNG\r\n\x1a\n":
-        pixels, w, h = _parse_png(data)
+        rows, w, h = _parse_png(data)
         fmt = "PNG"
     elif data[:2] == b"BM":
-        pixels, w, h = _parse_bmp(data)
+        rows, w, h = _parse_bmp(data)
         fmt = "BMP"
     elif data[:2] in (b"P5", b"P6"):
-        pixels, w, h = _parse_pnm(data)
+        rows, w, h = _parse_pnm(data)
         fmt = "PNM"
     else:
         hint = "" if ext in BUILTIN_EXTS else " (install Pillow or ImageMagick for this format)"
         raise ImageError("unsupported format" + hint)
-    tw, th = fit(w, h, max_w, max_h)
-    return scale(pixels, w, h, tw, th), tw, th, (w, h), fmt
+    tw, th = target.size(w, h)
+    return rows_to_bytes(scale(rows, w, h, tw, th)), tw, th, (w, h), fmt
 
 
-def decode(path, max_w, max_h):
-    """Decode and fit a picture. Returns (pixels, w, h, orig_size, format, backend)."""
+def decode(path, target):
+    """Decode and resize a picture for target.
+
+    Returns (rgb bytes, width, height, orig_size, format, backend)."""
     errors = []
     for backend, fn in (("Pillow", _decode_pillow), ("ImageMagick", _decode_magick),
                         ("built-in", _decode_builtin)):
         try:
-            return fn(path, max_w, max_h) + (backend,)
+            return fn(path, target) + (backend,)
         except ImageError as e:
             errors.append(str(e))
         except OSError as e:
             raise ImageError(e.strerror or str(e))
-    # report the most useful message: the last decoder's, or a format hint
     raise ImageError(errors[-1] if errors else "cannot decode")
 
 
 # ---------------------------------------------------------------------------
-# Scaling
+# Scaling (used by the built-in decoder)
 # ---------------------------------------------------------------------------
+
+def rows_to_bytes(rows):
+    return bytes(v for row in rows for p in row for v in p)
+
 
 def scale(pixels, w, h, tw, th):
     """Resize RGB rows to tw x th: box-average when shrinking, nearest when enlarging."""
@@ -448,17 +477,24 @@ def _parse_pnm(data):
 # ---------------------------------------------------------------------------
 
 class ImageResult:
-    def __init__(self, cells=None, info="", error=""):
-        self.cells, self.info, self.error = cells, info, error
+    """What a renderer produced for one picture.
+
+    cells:   rows of (fg, bg) palette indices, drawn through curses
+    payload: bytes / data for a renderer that writes to the terminal itself
+    size:    (cols, rows) the picture occupies on screen"""
+
+    def __init__(self, cells=None, payload=None, size=(0, 0), info="", error=""):
+        self.cells, self.payload, self.size = cells, payload, size
+        self.info, self.error = info, error
 
 
 class ImageLoader:
-    """Decodes one picture at a time on a worker thread, newest request wins."""
+    """Runs one picture job at a time on a worker thread; the newest request wins."""
 
     def __init__(self, cache_size=24):
         self.cache = OrderedDict()
         self.cache_size = cache_size
-        self.wanted = None
+        self.wanted = None  # (key, build)
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread = None
@@ -468,16 +504,13 @@ class ImageLoader:
         with self.lock:
             return self.wanted is not None
 
-    def request(self, path, mtime, cols, rows, ncolors, budget):
-        """Returns an ImageResult, or None while it is being decoded.
-
-        budget: how many distinct (fg, bg) cell colours the terminal can show."""
-        key = (path, mtime, cols, rows, ncolors, budget)
+    def request(self, key, build):
+        """Returns the cached ImageResult for key, or None after queueing build()."""
         with self.lock:
             if key in self.cache:
                 self.cache.move_to_end(key)
                 return self.cache[key]
-            self.wanted = key
+            self.wanted = (key, build)
         if self.thread is None:
             self.thread = threading.Thread(target=self._work, daemon=True)
             self.thread.start()
@@ -492,23 +525,16 @@ class ImageLoader:
                 job = self.wanted
             if job is None:
                 continue
-            key = job
-            result = self._decode(key)
+            key, build = job
+            try:
+                result = build()
+            except ImageError as e:
+                result = ImageResult(error=str(e))
+            except Exception as e:  # never let a bad file kill the worker
+                result = ImageResult(error=f"cannot preview ({e.__class__.__name__}: {e})")
             with self.lock:
                 self.cache[key] = result
                 while len(self.cache) > self.cache_size:
                     self.cache.popitem(last=False)
-                if self.wanted == job:
+                if self.wanted is job:
                     self.wanted = None
-
-    @staticmethod
-    def _decode(key):
-        path, _, cols, rows, ncolors, budget = key
-        try:
-            pixels, w, h, orig, fmt, backend = decode(path, cols, rows * 2)
-            cells = limit_pairs(to_cells(pixels, w, h, ncolors), budget, ncolors)
-        except ImageError as e:
-            return ImageResult(error=str(e))
-        except Exception as e:  # never let a bad file kill the worker
-            return ImageResult(error=f"cannot preview ({e.__class__.__name__})")
-        return ImageResult(cells, f"{orig[0]}×{orig[1]} {fmt.upper()}  ·  via {backend}")

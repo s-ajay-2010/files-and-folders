@@ -1,0 +1,243 @@
+"""Picture renderers. No curses here: each one turns a decoded picture into
+either curses cells or bytes that fx writes straight to the terminal.
+
+  kitty      kitty graphics protocol: real pixels, true colour
+  sixel      DEC sixel graphics: real pixels, up to 255 colours per picture
+  truecolor  Unicode quadrant blocks with 24-bit colour: 2x2 pixels per cell
+  256        half blocks through curses: 1x2 pixels per cell, 256 colours
+
+build() runs on the loader's worker thread; the Overlay helpers produce the
+escape sequences the UI writes after each curses refresh."""
+
+import base64
+import re
+import zlib
+
+from .images import ImageResult, Target, decode, limit_pairs, rgb_to_256, to_cells
+
+# ---------------------------------------------------------------------------
+# build: decode + encode for one renderer
+# ---------------------------------------------------------------------------
+
+
+def build(path, mode, cols, rows, cell_px, ncolors=256, budget=232):
+    """Render path into a box of cols x rows cells for mode."""
+    cw, ch = cell_px or (8, 16)
+    ratio = ch / cw  # how much taller a cell is than wide (~2)
+    if mode == "256":
+        target = Target(cols, rows * 2, px_aspect=ratio / 2, sharpen=True)
+        rgb, w, h, orig, fmt, backend = decode(path, target)
+        cells = limit_pairs(to_cells(rgb, w, h, ncolors), budget, ncolors)
+        size = (w, (h + 1) // 2)
+        return ImageResult(cells=cells, size=size, info=_info(orig, fmt, backend))
+    if mode == "truecolor":
+        target = Target(cols * 2, rows * 2, px_aspect=ratio, sharpen=True)
+        rgb, w, h, orig, fmt, backend = decode(path, target)
+        lines = quadrant_lines(rgb, w, h)
+        return ImageResult(payload=lines, size=((w + 1) // 2, (h + 1) // 2), info=_info(orig, fmt, backend))
+    # real pixels: kitty and sixel
+    target = Target(cols * cw, rows * ch, enlarge="integer")
+    rgb, w, h, orig, fmt, backend = decode(path, target)
+    size = (-(-w // cw), -(-h // ch))  # cells covered, rounded up
+    if mode == "kitty":
+        payload = KittyImage(w, h, base64.standard_b64encode(zlib.compress(rgb, 6)))
+    else:
+        payload = sixel_encode(rgb, w, h)
+    return ImageResult(payload=payload, size=size, info=_info(orig, fmt, backend))
+
+
+def _info(orig, fmt, backend):
+    return f"{orig[0]}×{orig[1]} {fmt.upper()}  ·  via {backend}"
+
+
+# ---------------------------------------------------------------------------
+# truecolor quadrant blocks
+# ---------------------------------------------------------------------------
+
+# which of the 4 pixels (TL=8, TR=4, BL=2, BR=1) a glyph paints in the foreground
+QUADRANTS = {8: "▘", 4: "▝", 2: "▖", 1: "▗", 12: "▀", 3: "▄", 10: "▌", 5: "▐",
+             9: "▚", 6: "▞", 14: "▛", 13: "▜", 11: "▙", 7: "▟", 15: "█"}
+# split the 4 pixels into two groups; TL is always in the foreground group
+PARTITIONS = [8 | m for m in range(7)]  # 8, 9, ..., 14
+
+
+def _cell(px):
+    """Best two-colour quadrant glyph for 4 pixels [(r,g,b) TL, TR, BL, BR].
+
+    Returns (glyph, fg, bg)."""
+    best = None
+    for mask in PARTITIONS:
+        fg_px = [px[i] for i in range(4) if mask & (8 >> i)]
+        bg_px = [px[i] for i in range(4) if not mask & (8 >> i)]
+        fg = _mean(fg_px)
+        bg = _mean(bg_px) if bg_px else fg
+        err = _err(fg_px, fg) + _err(bg_px, bg)
+        if best is None or err < best[0]:
+            best = (err, mask, fg, bg)
+            if err == 0:
+                break
+    _, mask, fg, bg = best
+    if mask == 15 or fg == bg:
+        return " ", fg, fg
+    return QUADRANTS[mask], fg, bg
+
+
+def _mean(pixels):
+    n = len(pixels)
+    return (sum(p[0] for p in pixels) // n, sum(p[1] for p in pixels) // n,
+            sum(p[2] for p in pixels) // n)
+
+
+def _err(pixels, c):
+    return sum((p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2 for p in pixels)
+
+
+def quadrant_lines(rgb, w, h):
+    """Flat RGB -> one bytes line per cell row, with 24-bit colour escapes."""
+    def px(x, y):
+        x, y = min(x, w - 1), min(y, h - 1)  # repeat the edge for odd sizes
+        i = (y * w + x) * 3
+        return rgb[i], rgb[i + 1], rgb[i + 2]
+
+    lines = []
+    for y in range(0, h, 2):
+        parts, last = [], None
+        for x in range(0, w, 2):
+            glyph, fg, bg = _cell([px(x, y), px(x + 1, y), px(x, y + 1), px(x + 1, y + 1)])
+            colours = (fg, bg) if glyph != " " else (None, bg)
+            if colours != last:
+                if glyph == " ":
+                    parts.append("\x1b[48;2;%d;%d;%dm" % bg)
+                else:
+                    parts.append("\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm" % (fg + bg))
+                last = colours
+            parts.append(glyph)
+        parts.append("\x1b[0m")
+        lines.append("".join(parts).encode())
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# sixel
+# ---------------------------------------------------------------------------
+
+_ADD63 = bytes((i + 63) & 0xFF for i in range(256))
+_RUN = re.compile(rb"(.)\1{3,}")
+
+
+def _palette(rgb, w, h):
+    """Reduce to <= 255 colours. Returns (indices bytes, [(r, g, b), ...])."""
+    try:
+        from PIL import Image
+        img = Image.frombytes("RGB", (w, h), rgb).quantize(255, dither=Image.Dither.FLOYDSTEINBERG
+                                                           if hasattr(Image, "Dither") else 3)
+        pal = img.getpalette()[:3 * 256]
+        return img.tobytes(), [tuple(pal[i:i + 3]) for i in range(0, len(pal), 3)]
+    except ImportError:
+        pass
+    # without Pillow: map to the xterm-256 cube/greys, then renumber used colours
+    used, index, out = {}, [], bytearray(w * h)
+    for i in range(w * h):
+        c = rgb_to_256(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2])
+        k = used.get(c)
+        if k is None:
+            k = used[c] = len(used)
+            index.append(c)
+        out[i] = k
+    from .themes import approx_rgb
+    return bytes(out), [approx_rgb(c) for c in index]
+
+
+def sixel_encode(rgb, w, h):
+    indices, palette = _palette(rgb, w, h)
+    out = [b'\x1bP0;1;0q"1;1;%d;%d' % (w, h)]
+    for i, (r, g, b) in enumerate(palette):
+        out.append(b"#%d;2;%d;%d;%d" % (i, r * 100 // 255, g * 100 // 255, b * 100 // 255))
+    for band in range(0, h, 6):
+        masks = {}
+        for dy in range(min(6, h - band)):
+            bit = 1 << dy
+            row = indices[(band + dy) * w:(band + dy + 1) * w]
+            for x, c in enumerate(row):
+                m = masks.get(c)
+                if m is None:
+                    m = masks[c] = bytearray(w)
+                m[x] |= bit
+        first = True
+        for c, m in masks.items():
+            line = bytes(m).translate(_ADD63).rstrip(b"?")
+            if not line:
+                continue
+            if not first:
+                out.append(b"$")  # back to the start of the band for the next colour
+            first = False
+            out.append(b"#%d" % c)
+            out.append(_RUN.sub(lambda r: b"!%d%s" % (len(r.group(0)), r.group(1)), line))
+        out.append(b"-")
+    out.append(b"\x1b\\")
+    return b"".join(out)
+
+
+# ---------------------------------------------------------------------------
+# kitty
+# ---------------------------------------------------------------------------
+
+class KittyImage:
+    """A picture ready to send with the kitty graphics protocol."""
+
+    def __init__(self, w, h, b64):
+        self.w, self.h, self.b64 = w, h, b64
+
+    def transmit(self, image_id):
+        chunks = [self.b64[i:i + 4096] for i in range(0, len(self.b64), 4096)] or [b""]
+        out = []
+        for n, chunk in enumerate(chunks):
+            more = 1 if n < len(chunks) - 1 else 0
+            if n == 0:
+                head = b"a=t,f=24,o=z,s=%d,v=%d,i=%d,q=2,m=%d" % (self.w, self.h, image_id, more)
+            else:
+                head = b"m=%d" % more
+            out.append(b"\x1b_G" + head + b";" + chunk + b"\x1b\\")
+        return b"".join(out)
+
+    @staticmethod
+    def place(image_id):
+        # one placement per picture id; C=1 keeps the cursor where it is
+        return b"\x1b_Ga=p,i=%d,p=1,C=1,q=2\x1b\\" % image_id
+
+
+KITTY_DELETE_ALL = b"\x1b_Ga=d,d=a,q=2\x1b\\"    # remove placements, keep data
+KITTY_FREE_ALL = b"\x1b_Ga=d,d=A,q=2\x1b\\"      # remove placements and data
+
+
+# ---------------------------------------------------------------------------
+# what the UI writes after a curses refresh
+# ---------------------------------------------------------------------------
+
+class Overlay:
+    """A picture drawn outside curses at cell (y, x), covering cols x rows."""
+
+    def __init__(self, mode, y, x, size, payload, key):
+        self.mode, self.y, self.x = mode, y, x
+        self.cols, self.rows = size
+        self.payload, self.key = payload, key
+
+    @property
+    def rect(self):
+        return (self.y, self.x, self.cols, self.rows)
+
+    def escape(self, kitty_ids):
+        """Bytes that draw the overlay. kitty_ids maps keys to sent image ids."""
+        goto = b"\x1b[%d;%dH" % (self.y + 1, self.x + 1)
+        if self.mode == "truecolor":
+            return b"".join(b"\x1b[%d;%dH" % (self.y + 1 + i, self.x + 1) + line
+                            for i, line in enumerate(self.payload))
+        if self.mode == "sixel":
+            return goto + self.payload
+        # kitty: send the picture once, then just place it
+        out = b""
+        image_id = kitty_ids.get(self.key)
+        if image_id is None:
+            image_id = kitty_ids[self.key] = len(kitty_ids) + 1
+            out += self.payload.transmit(image_id)
+        return out + goto + KittyImage.place(image_id)

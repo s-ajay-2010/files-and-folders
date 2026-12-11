@@ -7,6 +7,7 @@ import sys
 
 from .config import Config, default_config_text, default_path
 from .shell import Shell
+from .termcaps import detect
 from .themes import Painter
 from .ui import UI
 from .welcome import Welcome
@@ -36,17 +37,21 @@ def main(argv=None):
         return 1
 
     cfg = Config(args.config)
+    caps = detect()  # ask the terminal what it can draw, before curses starts
     os.environ.setdefault("ESCDELAY", "25")  # make Esc respond quickly
 
     def run(scr):
         painter = Painter()
         painter.apply(cfg.theme, cfg.themes[cfg.theme])
-        ui = UI(scr, painter)
+        ui = UI(scr, painter, caps)
         if args.welcome or cfg.first_run or cfg.welcome:
             if not Welcome(ui, cfg).run():
                 return None
         shell = Shell(ui, cfg, args.directory)
-        shell.run()
+        try:
+            shell.run()
+        finally:
+            ui.close_graphics()
         return shell.explorer.cwd
 
     try:

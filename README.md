@@ -23,7 +23,24 @@ Nothing is saved until you choose **Start fx**. Esc on the first step leaves wit
 
 ## Picture previews
 
-When the selected file is a picture, the preview pane shows it drawn in coloured half-block characters (`▀`), two pixels per character cell. The line above it gives the size, the format and which decoder read it. Press **Enter** on a picture to view it full screen. There, `←` / `→` (or `j` / `k`, Space) step through the pictures in the folder, and any other key goes back. Press `e` to open the file in your editor instead.
+When the selected file is a picture, the preview pane shows it, with its size, format and decoder on the line above. Press **Enter** on a picture to view it full screen. There, `←` / `→` (or `j` / `k`, Space) step through the pictures in the folder, and any other key goes back. Press `e` to open the file in your editor instead.
+
+### Renderers
+
+fx picks the best way your terminal can draw pictures:
+
+| Renderer | Terminals | Quality |
+|---|---|---|
+| **kitty graphics** | kitty, Ghostty, WezTerm, Konsole | real pixels, full colour |
+| **sixel** | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm, VS Code with `terminal.integrated.enableImages` | real pixels, 255 colours chosen per picture (with dithering when Pillow is installed) |
+| **true-colour blocks** | most modern terminals: VS Code, Alacritty, GNOME Terminal, … | quadrant characters (`▘▝▖▗▚▞▛…`): 2×2 pixels per cell in 24-bit colour |
+| **256-colour blocks** | anything else with colour | half blocks (`▀`): 1×2 pixels per cell, about 240 colour combinations at once |
+
+At startup fx asks the terminal what it supports: a kitty graphics query, its cell size in pixels, and its device attributes (a `4` means sixel). It also checks `COLORTERM` for 24-bit colour. Inside tmux or screen, the pixel renderers are skipped. To see what fx found, or to choose a renderer yourself, go to **Settings → Picture renderer**, or set `image_renderer = auto | kitty | sixel | truecolor | 256` in `[options]`.
+
+Pixel renderers draw pictures at their real size. Small pictures are enlarged smoothly up to 2×, then only in whole steps, so pixel art stays crisp. The block renderers sharpen pictures slightly after shrinking.
+
+### Decoders
 
 | Decoder | Formats | Notes |
 |---|---|---|
@@ -31,14 +48,9 @@ When the selected file is a picture, the preview pane shows it drawn in coloured
 | ImageMagick (`magick` / `convert`) | almost all, plus HEIC, AVIF, … if your build supports them | used when Pillow is missing |
 | built-in (standard library only) | PNG (not interlaced), BMP (24/32-bit), PPM/PGM | used when neither is installed; pictures over 4 megapixels are skipped |
 
-Pictures are decoded on a background thread, so moving through a folder of large photos never blocks. The pane shows "loading picture…" until each one is ready, and recent pictures are cached.
+Pictures are decoded and encoded on a background thread, so moving through a folder of large photos never blocks. The pane shows "loading picture…" until each one is ready, and recent pictures are cached. Kitty pictures are sent to the terminal once and then only re-placed.
 
-How good a picture looks depends on your terminal:
-- With 256 colours, each picture is matched to the 256-colour palette. Curses can only use about 240 colour combinations at once, so a very colourful picture keeps its most common combinations and the rest snap to their closest match.
-- 8- and 16-colour terminals get a rough version.
-- Terminals without colour show the usual text preview.
-
-To turn picture previews off, go to **Settings → Picture previews**, or set `image_previews = no` in `[options]`.
+To turn picture previews off, go to **Settings → Picture previews**, or set `image_previews = no`.
 
 ## Tabs
 
@@ -57,7 +69,7 @@ The top bar shows three tabs and the current directory:
 
 The **Settings** tab has two sections.
 
-**General**: show hidden files, show the welcome screen at startup, picture previews, keymap and colour theme. Changes are saved as soon as you make them.
+**General**: show hidden files, show the welcome screen at startup, picture previews, picture renderer, keymap and colour theme. Changes are saved as soon as you make them.
 
 **Colours**: every part of the screen the current theme styles, each with a live sample:
 
@@ -150,7 +162,9 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/ini.py` | updates INI files while keeping your comments |
 | `fx/fs.py` | listing, copying, moving and deleting files (no curses) |
 | `fx/preview.py` | text preview pane contents |
-| `fx/images.py` | picture decoders (Pillow, ImageMagick, built-in), scaling, colour matching, background loader (no curses) |
+| `fx/images.py` | picture decoders (Pillow, ImageMagick, built-in), sizing, colour matching, background loader (no curses) |
+| `fx/graphics.py` | picture renderers: kitty, sixel, true-colour quadrant blocks, 256-colour cells (no curses) |
+| `fx/termcaps.py` | asks the terminal at startup what it can draw |
 
 To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method in `explorer.py`. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
 

@@ -33,6 +33,7 @@ class Shell:
     # ---------- drawing ----------
     def draw(self):
         ui = self.ui
+        ui.begin_frame()
         ui.scr.erase()
         h, w = ui.size()
         if h < 8 or w < 30:
@@ -41,7 +42,7 @@ class Shell:
             return
         self.draw_topbar(w)
         self.view.draw()
-        ui.scr.refresh()
+        ui.present()
 
     def tab_label(self, key, label, action):
         keys = self.cfg.keymap.keys_for(action) if action else []

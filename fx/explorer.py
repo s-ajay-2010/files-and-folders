@@ -10,6 +10,7 @@ import time
 
 from . import fs
 from .fs import SORT_MODES, human_size
+from . import graphics
 from .images import ImageLoader, is_image
 from .keys import display_key
 from .preview import PreviewCache
@@ -113,6 +114,7 @@ class Explorer(View):
             curses.reset_prog_mode()
             self.ui.scr.refresh()
             curses.curs_set(0)
+        self.ui.invalidate_graphics()
         self.reload_keep()
 
     def edit(self, path):
@@ -179,17 +181,31 @@ class Explorer(View):
                 ui.put(1 + row, px, text, ui.style(role), maxw=w - px - 1)
 
     # ---------- pictures ----------
+    def picture_mode(self):
+        """The renderer to use: the setting, or the best the terminal supports."""
+        mode = self.cfg.image_renderer
+        if mode == "auto":
+            mode = self.ui.caps.best
+        if mode == "256" and self.ui.painter.image_mode() is None:
+            return None  # no colours, or too few colour pairs
+        return mode
+
     def can_show_picture(self, entry):
         return (self.cfg.image_previews and not entry.is_dir and not entry.broken
-                and is_image(entry.name) and self.ui.painter.image_mode() is not None)
+                and is_image(entry.name) and self.picture_mode() is not None)
 
     def draw_picture(self, entry, y, x, cols, rows, center=False):
         """An info line, then the picture below it (decoded in the background)."""
         ui = self.ui
         if cols < 2 or rows < 2:
             return
-        result = self.images.request(entry.path, entry.mtime, cols, rows - 1,
-                                     ui.painter.colors, ui.painter.image_budget())
+        mode = self.picture_mode()
+        cell_px = ui.caps.cell_px
+        colors, budget = ui.painter.colors, ui.painter.image_budget()
+        box = (cols, rows - 1)
+        key = (entry.path, entry.mtime, mode, box, cell_px, colors, budget)
+        result = self.images.request(key, lambda: graphics.build(entry.path, mode, *box, cell_px,
+                                                                 colors, budget))
         if result is None:
             ui.put(y, x, "loading picture…", ui.style("dim"), maxw=cols)
         elif result.error:
@@ -198,9 +214,12 @@ class Explorer(View):
         else:
             info = f"{result.info}  ·  {human_size(entry.size)}"
             ui.put(y, x + (max(0, (cols - len(info)) // 2) if center else 0), info, ui.style("dim"), maxw=cols)
-            width = len(result.cells[0]) if result.cells else 0
+            width = result.size[0]
             left = x + (max(0, (cols - width) // 2) if center else 0)
-            ui.draw_cells(y + 1, left, result.cells)
+            if result.cells is not None:
+                ui.draw_cells(y + 1, left, result.cells)
+            else:
+                ui.add_overlay(graphics.Overlay(mode, y + 1, left, result.size, result.payload, key))
 
     def view_picture(self, entry):
         """Full-screen picture view. ←/→ (or j/k, Space) step through the
@@ -210,12 +229,13 @@ class Explorer(View):
         ui = self.ui
         while True:
             pic = pics[index]
+            ui.begin_frame()
             ui.scr.erase()
             h, w = ui.size()
             ui.bar(0, f" {pic.name}   ({index + 1}/{len(pics)})", "header")
             self.draw_picture(pic, 2, 0, w, h - 3, center=True)
             ui.bar(h - 1, " ←/→ previous / next picture    any other key: back", "status")
-            ui.scr.refresh()
+            ui.present()
             _, name = ui.read_key(150 if self.images.busy else None)
             if name in (None, "resize"):
                 continue

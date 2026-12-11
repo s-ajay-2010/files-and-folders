@@ -41,6 +41,10 @@ class Config:
         self.show_hidden = self._bool(opts, "show_hidden", False)
         self.welcome = self._bool(opts, "welcome", False)
         self.image_previews = self._bool(opts, "image_previews", True)
+        self.image_renderer = opts.get("image_renderer", "auto").strip()
+        if self.image_renderer not in ("auto", "kitty", "sixel", "truecolor", "256"):
+            self.warnings.append(f"config: unknown image_renderer '{self.image_renderer}'")
+            self.image_renderer = "auto"
 
         self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
         self.theme_parents = {}  # custom theme -> the theme it inherits from
@@ -207,6 +211,8 @@ def default_config_text():
            "show_hidden = no",
            "; show pictures in the preview pane (uses Pillow or ImageMagick if installed)",
            "image_previews = yes",
+           "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
+           "image_renderer = auto",
            "; show the welcome screen every time fx starts",
            "welcome = no", "",
            "; Extra keybindings on top of the keymap: action = key, key, ...",

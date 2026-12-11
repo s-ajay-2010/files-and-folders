@@ -1,15 +1,92 @@
 """Shared curses helpers: safe drawing, boxes, prompts and key capture."""
 
 import curses
+import os
 
+from .graphics import KITTY_DELETE_ALL, KITTY_FREE_ALL
 from .keys import display_key, key_name
+from .termcaps import TermCaps
 
 
 class UI:
-    def __init__(self, scr, painter):
+    def __init__(self, scr, painter, caps=None):
         self.scr = scr
         self.painter = painter
+        self.caps = caps or TermCaps()
         curses.curs_set(0)
+        # pictures drawn outside curses (see graphics.Overlay)
+        self.overlays = []        # requested for the frame being drawn
+        self.shown = []           # (key, rect, mode) currently on the terminal
+        self.graphics_dirty = False
+        self.kitty_ids = {}       # picture key -> kitty image id already sent
+
+    # ---------- frames and pictures ----------
+    def begin_frame(self):
+        self.overlays = []
+
+    def add_overlay(self, overlay):
+        self.overlays.append(overlay)
+
+    def invalidate_graphics(self):
+        """Pictures must be redrawn (after a popup, a resize or a subprocess)."""
+        self.graphics_dirty = True
+
+    def present(self):
+        """Refresh curses, then draw any pictures on top."""
+        current = [(o.key, o.rect, o.mode) for o in self.overlays]
+        changed = current != self.shown
+        if changed:
+            self._repaint_lines(self.shown)
+        self.scr.refresh()
+        if changed or self.graphics_dirty:
+            out = b""
+            if any(mode == "kitty" for _, _, mode in self.shown + current):
+                out += KITTY_DELETE_ALL
+            for o in self.overlays:
+                out += o.escape(self.kitty_ids)
+            self.write_raw(out)
+        self.shown = current
+        self.graphics_dirty = False
+
+    def hide_graphics(self):
+        """Before drawing a popup over a picture: take the picture away, since
+        curses won't paint the popup's blank cells over pixels it doesn't know
+        about. The picture comes back on the next present()."""
+        if any(mode == "kitty" for _, _, mode in self.shown):
+            self.write_raw(KITTY_DELETE_ALL)
+        self._repaint_lines(self.shown)
+        if self.shown:
+            self.shown = []  # draw them again once the popup is gone
+            self.graphics_dirty = True
+
+    def _repaint_lines(self, shown):
+        """Curses thinks picture cells are blank; make it really paint those
+        lines on the next refresh so no stale pixels are left behind."""
+        h, _ = self.size()
+        for _, (y, _, _, rows), mode in shown:
+            if mode in ("truecolor", "sixel"):
+                try:
+                    self.scr.redrawln(y, max(0, min(rows, h - y)))
+                except curses.error:
+                    pass
+
+    def close_graphics(self):
+        if self.kitty_ids:
+            self.write_raw(KITTY_FREE_ALL)
+
+    @staticmethod
+    def write_raw(data):
+        """Write escape sequences, keeping curses' idea of the cursor intact."""
+        if not data:
+            return
+        data = b"\x1b7" + data + b"\x1b8"  # save / restore cursor and colours
+        view = memoryview(data)
+        while view:
+            try:
+                n = os.write(1, view)
+            except InterruptedError:
+                continue
+            view = view[n:]
 
     # ---------- basics ----------
     def size(self):
@@ -40,6 +117,7 @@ class UI:
         self.put(y, 0, text.ljust(w), self.style(role))
 
     def box(self, y, x, h, w, title="", footer=""):
+        self.hide_graphics()
         b = self.style("border")
         self.put(y, x, "┌" + (f" {title} " if title else "").center(w - 2, "─") + "┐", b)
         for r in range(1, h - 1):
@@ -94,6 +172,8 @@ class UI:
             name = key_name(raw)
             if name == "resize":
                 curses.update_lines_cols()
+                self.caps.refresh_cell_size()
+                self.invalidate_graphics()
             return raw, name
 
     def prompt(self, label, initial=""):

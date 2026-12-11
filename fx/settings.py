@@ -6,6 +6,7 @@ that differ from the theme it inherits from. Built-in themes are never
 changed: saving edits to one asks for a new theme name."""
 
 from .colors import edit_style, pick_color
+from .termcaps import RENDERER_LABELS, RENDERERS
 from .themes import ROLES, StyleSpec
 from .view import View
 
@@ -25,6 +26,7 @@ OPTIONS = [
     ("show_hidden", "Show hidden files"),
     ("welcome", "Show welcome screen at startup"),
     ("image_previews", "Picture previews"),
+    ("image_renderer", "Picture renderer"),
     ("keymap", "Keymap"),
     ("theme", "Colour theme"),
 ]
@@ -66,6 +68,10 @@ class Settings(View):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
+        if key == "image_renderer":
+            r = self.cfg.image_renderer
+            shown = f"auto → {RENDERER_LABELS[self.ui.caps.best]}" if r == "auto" else RENDERER_LABELS[r]
+            return f"{shown} ▸"
         return f"{self.theme_name} ▸"
 
     def draw(self):
@@ -170,6 +176,19 @@ class Settings(View):
                 self.shell.explorer.show_hidden = value
                 self.shell.explorer.reload_keep()
             self.info(f"{dict(OPTIONS)[key]}: {'on' if value else 'off'}")
+        elif key == "image_renderer":
+            labels = [RENDERER_LABELS[r] + ("  ✓ supported" if self.renderer_supported(r) else "")
+                      for r in RENDERERS]
+            labels[0] = f"Automatic (best here: {RENDERER_LABELS[self.ui.caps.best]})"
+            current = RENDERERS.index(self.cfg.image_renderer)
+            i = self.ui.popup_list("picture renderer", labels, current, redraw=self.repaint)
+            if i is not None:
+                try:
+                    self.cfg.save_options(image_renderer=RENDERERS[i])
+                except OSError as e:
+                    self.error(f"Not saved: {e.strerror}")
+                    return
+                self.info(f"Picture renderer: {RENDERER_LABELS[RENDERERS[i]]}. Terminal: {self.ui.caps.summary()}")
         elif key == "keymap":
             names = self.cfg.keymap_names()
             labels = [n + ("  (built-in)" if self.cfg.is_builtin(n) else "") for n in names]
@@ -187,6 +206,11 @@ class Settings(View):
                 self.shell.restore_theme()
             else:
                 self.shell.set_theme(names[i])
+
+    def renderer_supported(self, r):
+        caps = self.ui.caps
+        return {"kitty": caps.kitty, "sixel": caps.sixel, "truecolor": caps.truecolor,
+                "256": self.ui.painter.image_mode() is not None}.get(r, False)
 
     # ---------- colours ----------
     def apply_working(self):
