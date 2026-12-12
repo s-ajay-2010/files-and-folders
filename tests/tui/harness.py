@@ -204,7 +204,10 @@ class FX:
 
     def config_text(self):
         p = os.path.join(self.home, "config", "fx", "config.ini")
-        return open(p).read() if os.path.exists(p) else ""
+        if not os.path.exists(p):
+            return ""
+        with open(p) as f:
+            return f.read()
 
 
 VIM_CONFIG = "[options]\nkeymap = vim\nimage_previews = no\n"

@@ -5,7 +5,26 @@ import shutil
 import stat
 from operator import attrgetter
 
-SORT_MODES = ["name", "size", "modified"]
+SORT_MODES = ["name", "size", "modified", "type"]
+# the sort menu: (mode, reverse, label); dates and sizes offer the useful end first
+SORT_CHOICES = [
+    ("name", False, "Name (A → Z)"),
+    ("name", True, "Name (Z → A)"),
+    ("modified", True, "Date modified (newest first)"),
+    ("modified", False, "Date modified (oldest first)"),
+    ("size", True, "Size (largest first)"),
+    ("size", False, "Size (smallest first)"),
+    ("type", False, "Type (by extension)"),
+    ("type", True, "Type (by extension, reversed)"),
+]
+
+
+def sort_label(mode, reverse):
+    """'Date modified (newest first)' and so on, for messages and the menu."""
+    for m, r, label in SORT_CHOICES:
+        if (m, r) == (mode, reverse):
+            return label
+    return f"{mode}{' (reversed)' if reverse else ''}"
 
 
 def human_size(n):
@@ -104,8 +123,15 @@ class DirCache:
         return entries, error
 
 
+def _by_type(e):
+    """Extension first (files without one come first), then the name."""
+    lower = e.lower
+    dot = lower.rfind(".")
+    return (lower[dot + 1:] if dot > 0 else "", lower)
+
+
 _BY = {"name": attrgetter("lower"), "size": attrgetter("size", "lower"),
-       "modified": attrgetter("mtime", "lower")}
+       "modified": attrgetter("mtime", "lower"), "type": _by_type}
 
 
 def arrange(entries, show_hidden=False, name_filter="", sort_mode="name", reverse=False):

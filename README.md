@@ -70,6 +70,10 @@ Nothing is saved until you choose **Start fx**. Esc on the first step leaves wit
 
 Bulk rename refuses a list with a different number of lines, duplicate names, or names that already exist, and changes nothing in that case.
 
+### Sorting
+
+`S` (or a click on `sort:` in the status bar) opens the **sort menu**: name (A → Z or Z → A), date modified (newest or oldest first), size (largest or smallest first) or type (by extension). Folders stay above files. The last item, **Make the current order the default**, saves it as `sort` / `sort_reverse` in the config, so every folder opens that way; **Settings → Default sort** does the same. `s` (`F9` in classic) cycles name → size → modified → type, and `r` (`Ctrl-R`) reverses the order.
+
 ## Finding things
 
 | Key (vim / classic) | Action |
@@ -168,7 +172,7 @@ Rendered Markdown wraps at 100 columns at most, for easier reading. Files over 8
 
 `i` shows **details** about the selected item: type, size (folder sizes included), dates, permissions, owner, link target, git state, and picture, PDF, video or archive details.
 
-`U` measures the **size of every folder** here, in the background, and shows it in the list. Sorting by size (`s`) measures folders and sorts them by their contents.
+`U` measures the **size of every folder** here, in the background, and shows it in the list. Sorting by size measures folders and sorts them by their contents.
 
 In a git repository, the list shows a one-letter **git status** next to each name (in the theme's `git_*` colours), and the status bar shows the branch. A folder takes the most important state of anything changed inside it:
 
@@ -309,7 +313,7 @@ The top bar shows three tabs and the current directory:
 
 The **Settings** tab has two sections.
 
-**General**: show hidden files, show the welcome screen at startup, picture previews, picture renderer, PDF preview, keymap and colour theme. Changes are saved as soon as you make them.
+**General**: show hidden files, the default sort, show the welcome screen at startup, picture previews, picture renderer, PDF preview, keymap and colour theme. Changes are saved as soon as you make them.
 
 **Colours**: every part of the screen the current theme styles, each with a live sample:
 

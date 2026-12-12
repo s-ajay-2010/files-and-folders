@@ -22,7 +22,7 @@ from .dirsize import DirSizer
 from .fileops import FileOps
 from .gitstatus import MARKS, GitTracker
 from .navops import NavOps
-from .fs import SORT_MODES, human_size
+from .fs import SORT_CHOICES, SORT_MODES, human_size, sort_label
 from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
 from .pane import Pane
@@ -341,6 +341,10 @@ class Explorer(FileOps, NavOps, View):
             return True
         if m.kind not in ("move", "click", "double", "wheel_up", "wheel_down"):
             return True
+        span = getattr(self, "sort_span", None)
+        if m.kind in ("click", "double") and span and m.y == span[0] and span[1] <= m.x < span[2]:
+            self.do_sort_menu()
+            return True
         if m.kind == "move":
             target = None
             if 1 <= m.y <= lh:
@@ -655,7 +659,10 @@ class Explorer(FileOps, NavOps, View):
         if jobs:
             right = f"{jobs}  " + right
         right += f"  {self.ui.painter.name} "
-        self.ui.bar(h - 2, (left.ljust(max(0, w - len(right))) + right)[:w], "status")
+        start = max(0, w - len(right))
+        self.ui.bar(h - 2, (left.ljust(start) + right)[:w], "status")
+        at = right.find("sort:")  # clicking it opens the sort menu
+        self.sort_span = (h - 2, start + at, start + at + len(right[at:].split("  ")[0])) if at >= 0 else None
 
     # ---------- keys ----------
     def handle_key(self, raw, name):
@@ -749,10 +756,36 @@ class Explorer(FileOps, NavOps, View):
     def do_sort(self):
         self.sort_mode = (self.sort_mode + 1) % len(SORT_MODES)
         self.reload_keep()
+        self.info(f"Sorted by {sort_label(SORT_MODES[self.sort_mode], self.sort_reverse)}")
 
     def do_reverse(self):
         self.sort_reverse = not self.sort_reverse
         self.reload_keep()
+        self.info(f"Sorted by {sort_label(SORT_MODES[self.sort_mode], self.sort_reverse)}")
+
+    def do_sort_menu(self):
+        """Pick how this folder is sorted; the last item keeps it as the default."""
+        current = (SORT_MODES[self.sort_mode], self.sort_reverse)
+        default = (self.cfg.sort, self.cfg.sort_reverse)
+        labels = [("● " if (m, r) == current else "  ") + label + ("  (default)" if (m, r) == default else "")
+                  for m, r, label in SORT_CHOICES]
+        labels.append("  ★ Make the current order the default")
+        start = next((i for i, (m, r, _) in enumerate(SORT_CHOICES) if (m, r) == current), 0)
+        i = self.ui.popup_list("sort by", labels, start, redraw=self.repaint)
+        if i is None:
+            return
+        if i == len(SORT_CHOICES):
+            try:
+                self.cfg.save_options(sort=current[0], sort_reverse=current[1])
+            except OSError as e:
+                self.error(f"Not saved: {e.strerror}")
+                return
+            self.info(f"Default sort: {sort_label(*current)}")
+            return
+        mode, reverse, label = SORT_CHOICES[i]
+        self.sort_mode, self.sort_reverse = SORT_MODES.index(mode), reverse
+        self.reload_keep()
+        self.info(f"Sorted by {label}")
 
     def do_next_theme(self):
         names = list(self.cfg.themes)

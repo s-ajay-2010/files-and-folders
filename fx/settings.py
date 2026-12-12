@@ -7,6 +7,7 @@ changed: saving edits to one asks for a new theme name."""
 
 from . import pdf
 from .colors import edit_style, pick_color
+from .fs import SORT_CHOICES, SORT_MODES, sort_label
 from .termcaps import RENDERER_LABELS, RENDERERS
 from .themes import ROLES, StyleSpec
 from .view import View
@@ -25,6 +26,7 @@ SETTINGS_KEYS = {
 
 OPTIONS = [
     ("show_hidden", "Show hidden files"),
+    ("sort", "Default sort"),
     ("welcome", "Show welcome screen at startup"),
     ("trash", "Delete moves to trash"),
     ("mouse", "Mouse (off: the terminal selects text)"),
@@ -84,6 +86,8 @@ class Settings(View):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
+        if key == "sort":
+            return f"{sort_label(self.cfg.sort, self.cfg.sort_reverse)} ▸"
         if key == "pdf_preview":
             return {"auto": "auto (pages on kitty/sixel, else text) ▸", "page": "page picture ▸",
                     "text": "text ▸"}[self.cfg.pdf_preview]
@@ -108,7 +112,7 @@ class Settings(View):
             self.top = self.cursor - bh + 1
         if self.cursor - 1 >= 0 and self.rows[self.cursor - 1][0] == "group" and self.cursor - 1 < self.top:
             self.top = self.cursor - 1
-        label_w = 32
+        label_w = max(32, max(len(label) for _, label in OPTIONS) + 2)
         for r in range(bh):
             i = self.top + r
             if i >= len(self.rows):
@@ -232,6 +236,24 @@ class Settings(View):
                 self.shell.explorer.show_hidden = value
                 self.shell.explorer.reload_keep()
             self.info(f"{dict(OPTIONS)[key]}: {'on' if value else 'off'}")
+        elif key == "sort":
+            choices = [(m, r) for m, r, _ in SORT_CHOICES]
+            current = (self.cfg.sort, self.cfg.sort_reverse)
+            i = self.ui.popup_list("default sort", [label for _, _, label in SORT_CHOICES],
+                                   choices.index(current) if current in choices else 0, redraw=self.repaint)
+            if i is None:
+                return
+            mode, reverse = choices[i]
+            try:
+                self.cfg.save_options(sort=mode, sort_reverse=reverse)
+            except OSError as e:
+                self.error(f"Not saved: {e.strerror}")
+                return
+            files = self.shell.explorer
+            for pane in files.panes:  # the open folders follow the new default
+                pane.sort_mode, pane.sort_reverse = SORT_MODES.index(mode), reverse
+                pane.reload_keep()
+            self.info(f"Default sort: {SORT_CHOICES[i][2]}")
         elif key == "pdf_preview":
             order = ["auto", "page", "text"]
             value = order[(order.index(self.cfg.pdf_preview) + 1) % 3]

@@ -9,6 +9,7 @@ import os
 import re
 
 from . import ini
+from .fs import SORT_MODES
 from .keys import ACTIONS, ACTION_NAMES, NAMED_KEYS, PRESETS, Keymap, normalize_key
 from .fishenv import ShellEnv, fish_theme
 from .termcaps import RENDERERS
@@ -56,6 +57,11 @@ class Config:
         self.hover_selects = self._bool(opts, "hover_selects", False)
         self.zoxide = self._bool(opts, "zoxide", True)
         self.git_status = self._bool(opts, "git_status", True)
+        self.sort = opts.get("sort", "name").strip()
+        if self.sort not in SORT_MODES:
+            self.warnings.append("config: sort must be " + ", ".join(SORT_MODES))
+            self.sort = "name"
+        self.sort_reverse = self._bool(opts, "sort_reverse", False)
         self.pdf_preview = opts.get("pdf_preview", "auto").strip()
         if self.pdf_preview not in ("auto", "page", "text"):
             self.warnings.append("config: pdf_preview must be auto, page or text")
@@ -259,6 +265,10 @@ def default_config_text():
            "; keymap: vim, classic, or a file saved in keymaps/NAME.ini",
            "keymap = vim",
            "show_hidden = no",
+           "; how folders are sorted when fx starts: name, size, modified or type (extension);",
+           ";   sort_reverse = yes flips it (Z → A, largest first, newest first)",
+           "sort = name",
+           "sort_reverse = no",
            "; show pictures in the preview pane (uses Pillow or ImageMagick if installed)",
            "image_previews = yes",
            "; delete moves files to the trash (undo with u); no = delete permanently",

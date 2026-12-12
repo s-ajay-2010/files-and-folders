@@ -31,8 +31,8 @@ class Pane:
         self.cursor = 0
         self.top = 0
         self.show_hidden = view.cfg.show_hidden
-        self.sort_mode = 0
-        self.sort_reverse = False
+        self.sort_mode = SORT_MODES.index(view.cfg.sort)
+        self.sort_reverse = view.cfg.sort_reverse
         self.filter = ""
         self.marked = set()
         self.remember = {}  # location -> last selected name
