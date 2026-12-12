@@ -6,7 +6,6 @@ exact file or folder name, then extension, then a generic icon."""
 import os
 
 FOLDER = ""       # nf-fa-folder
-FOLDER_OPEN = ""  # nf-fa-folder_open
 FILE = ""         # nf-fa-file
 LINK = ""         # nf-fa-link
 EXEC = ""         # nf-oct-terminal
@@ -95,12 +94,3 @@ def icon_for(entry):
     if getattr(entry, "is_exec", False):
         return EXEC
     return FILE
-
-
-def all_icons():
-    """Every icon with a label (for the font check in the tests and docs)."""
-    out = [("folder", FOLDER), ("file", FILE), ("link", LINK), ("exec", EXEC)]
-    out += [(f"dir {k}", v) for k, v in FOLDERS.items()]
-    out += [(k, v) for k, v in NAMES.items()]
-    out += [(f".{exts.split()[0]}", icon) for icon, exts in _GROUPS.items()]
-    return out

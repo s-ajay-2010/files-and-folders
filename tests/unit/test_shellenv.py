@@ -93,7 +93,9 @@ class ThemeAndIconTests(unittest.TestCase):
         self.assertEqual(icons.icon_for(E("x.tar.gz")), icons.EXTENSIONS["zip"])
         self.assertEqual(icons.icon_for(E("noext")), icons.FILE)
         self.assertFalse(media.is_video("app.ts"))
-        for _, glyph in icons.all_icons():
+        glyphs = [icons.FOLDER, icons.FILE, icons.LINK, icons.EXEC]
+        glyphs += [*icons.FOLDERS.values(), *icons.NAMES.values(), *icons.EXTENSIONS.values()]
+        for glyph in glyphs:
             self.assertEqual(len(glyph), 1)
 
 

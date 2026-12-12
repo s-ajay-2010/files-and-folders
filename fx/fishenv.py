@@ -11,7 +11,6 @@ Everything is read-only and optional: missing files simply mean "not set"."""
 import glob
 import os
 import re
-import shutil
 
 from .images import rgb_to_256
 
@@ -69,10 +68,6 @@ class ShellEnv:
         self.environ = os.environ if environ is None else environ
 
     # ---------- fish ----------
-    @property
-    def has_fish(self):
-        return bool(self.vars or self.config)
-
     def vi_mode(self):
         """True when fish is set up for vi key bindings."""
         bindings = " ".join(self.vars.get("fish_key_bindings", []))
@@ -96,10 +91,6 @@ class ShellEnv:
     def has_caelestia(self):
         base = self.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
         return os.path.exists(os.path.join(base, "caelestia", "scheme.json"))
-
-    @property
-    def has_zoxide(self):
-        return shutil.which("zoxide") is not None
 
     def ls_colors(self):
         return parse_ls_colors(self.environ.get("LS_COLORS", ""))

@@ -6,7 +6,6 @@ ends; cancelling stops at the next chunk and removes the half-written file."""
 
 import os
 import shutil
-import stat
 import threading
 
 from . import fs
@@ -266,10 +265,3 @@ def compress_job(paths, dest):
             raise
         job.created.append(dest)
     return Job("compress", f"compress {len(paths)} item(s) into {os.path.basename(dest)}", work)
-
-
-def is_regular(path):
-    try:
-        return stat.S_ISREG(os.lstat(path).st_mode)
-    except OSError:
-        return False

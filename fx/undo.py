@@ -18,9 +18,6 @@ class UndoStack:
     def __bool__(self):
         return bool(self.entries)
 
-    def peek(self):
-        return self.entries[-1][0] if self.entries else None
-
     def undo(self):
         """Reverse the newest change. Returns its label; exceptions propagate."""
         label, reverse = self.entries.pop()

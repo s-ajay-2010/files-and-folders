@@ -9,25 +9,21 @@ from fx import archives, fs
 class FsTests(TempDirTest):
     def test_list_hidden_filter_sort(self):
         make_tree(self.tmp)
-        names = [e.name for e in fs.list_entries(self.tmp)[0]]
+        entries, error = fs.read_dir(self.tmp)
+        self.assertIsNone(error)
+        names = [e.name for e in fs.arrange(entries)]
         self.assertEqual(names, ["docs", "src", "README.md"])  # folders first
-        names = [e.name for e in fs.list_entries(self.tmp, show_hidden=True)[0]]
+        names = [e.name for e in fs.arrange(entries, show_hidden=True)]
         self.assertIn(".hidden", names)
-        names = [e.name for e in fs.list_entries(self.tmp, name_filter="read")[0]]
+        names = [e.name for e in fs.arrange(entries, name_filter="read")]
         self.assertEqual(names, ["README.md"])
 
-    def test_unique_dest_and_paste(self):
-        a = self.write("a.txt", "x")
-        os.mkdir(self.path("out"))
-        done, errors, last = fs.paste_paths([a, a], "copy", self.path("out"))
-        self.assertEqual((done, errors), (2, []))
-        self.assertEqual(sorted(os.listdir(self.path("out"))), ["a (copy).txt", "a.txt"])
-
-    def test_cannot_paste_folder_into_itself(self):
-        os.makedirs(self.path("d", "inner"))
-        done, errors, _ = fs.paste_paths([self.path("d")], "copy", self.path("d", "inner"))
-        self.assertEqual(done, 0)
-        self.assertTrue(errors)
+    def test_unique_dest(self):
+        self.write("a.txt", "x")
+        self.assertEqual(fs.unique_dest(self.tmp, "b.txt"), self.path("b.txt"))
+        self.assertEqual(fs.unique_dest(self.tmp, "a.txt"), self.path("a (copy).txt"))
+        self.write("a (copy).txt", "x")
+        self.assertEqual(fs.unique_dest(self.tmp, "a.txt"), self.path("a (copy 2).txt"))
 
     def test_check_name(self):
         self.assertIsNone(fs.check_name("ok.txt"))

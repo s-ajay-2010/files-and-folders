@@ -103,18 +103,6 @@ class DirCache:
                 self.entries.pop(next(iter(self.entries)))
         return entries, error
 
-    def forget(self, directory=None):
-        if directory is None:
-            self.entries.clear()
-        else:
-            self.entries.pop(directory, None)
-
-
-def list_entries(directory, show_hidden=False, name_filter="", sort_mode="name", reverse=False):
-    """Returns (entries, error message or None). Directories come first."""
-    entries, error = read_dir(directory)
-    return arrange(entries, show_hidden, name_filter, sort_mode, reverse), error
-
 
 _BY = {"name": attrgetter("lower"), "size": attrgetter("size", "lower"),
        "modified": attrgetter("mtime", "lower")}
@@ -182,27 +170,3 @@ def unique_dest(directory, name):
         if not os.path.lexists(cand):
             return cand
         i += 1
-
-
-def paste_paths(paths, op, directory):
-    """Copy or move paths into directory. Returns (done, errors, last name)."""
-    done, errors, last = 0, [], None
-    for src in paths:
-        name = os.path.basename(src)
-        real_src = os.path.realpath(src)
-        if os.path.isdir(src) and (os.path.realpath(directory) + os.sep).startswith(real_src + os.sep):
-            errors.append(f"{name}: cannot paste a directory into itself")
-            continue
-        dest = unique_dest(directory, name)
-        try:
-            if op == "cut":
-                shutil.move(src, dest)
-            elif os.path.isdir(src) and not os.path.islink(src):
-                shutil.copytree(src, dest, symlinks=True)
-            else:
-                shutil.copy2(src, dest, follow_symlinks=False)
-            done += 1
-            last = os.path.basename(dest)
-        except (OSError, shutil.Error) as e:
-            errors.append(f"{name}: {getattr(e, 'strerror', None) or e}")
-    return done, errors, last
