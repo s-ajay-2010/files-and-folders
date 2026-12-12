@@ -99,12 +99,18 @@ class KeyEditor(View):
                 changed = keys != self.saved.keys_for(value)
                 label = keys_label(keys, "(unbound)")
                 line = f"  {DESCRIPTIONS[value].ljust(desc_w)} {label}"
+                target = ("help", i)
                 if i == self.cursor:
                     ui.put(y, 2, line.ljust(w - 4), ui.painter.cursor(ui.style("text")), maxw=w - 4)
                 else:
-                    ui.put(y, 2, f"  {DESCRIPTIONS[value]}", ui.style("text"), maxw=desc_w + 2)
                     role = "error" if not keys else ("marked" if changed else "text")
-                    ui.put(y, 5 + desc_w, label, ui.style(role), maxw=w - desc_w - 6)
+                    if ui.hover.on(target):  # the whole row in the hover colours
+                        ui.put(y, 2, line.ljust(w - 4), ui.hover_attr(target, "text"), maxw=w - 4)
+                        ui.put(y, 5 + desc_w, label, ui.hover_attr(target, role), maxw=w - desc_w - 6)
+                    else:
+                        ui.put(y, 2, f"  {DESCRIPTIONS[value]}", ui.style("text"), maxw=desc_w + 2)
+                        ui.put(y, 5 + desc_w, label, ui.style(role), maxw=w - desc_w - 6)
+                    ui.hover_bar(target, y, 2)
         hints = HINTS if self.shell else [HINTS[0], HINTS[1].replace("back to files", "close")]
         for i, hint in enumerate(hints):
             ui.bar(h - 3 + i, " " + hint, "status")
@@ -127,14 +133,20 @@ class KeyEditor(View):
         """Standalone loop, used by the welcome screen."""
         while True:
             self.repaint()
-            _, name = self.ui.read_key()
+            raw, name = self.ui.read_key(30 if self.ui.hover.animating else None, motion=True)
             if name == "resize" or name is None:
                 continue
             self.msg = ""
+            if name == "mouse":
+                if self.handle_mouse(raw) == "leave" and self.close():
+                    self.ui.hover.reset()
+                    return
+                continue
             result = self.handle_key(None, name)
             if result is False and self.cfg.keymap.action(name) in ("help", "quit"):
                 result = "leave"
             if result == "leave" and self.close():
+                self.ui.hover.reset()
                 return
 
     # ---------- mouse ----------
@@ -142,14 +154,18 @@ class KeyEditor(View):
         """Click selects a row; double-click (or clicking the selected row) acts on it."""
         if m.kind == "back":
             return "leave"  # the mouse's back button returns to Files
+        i = self.top + m.y - 2
+        on_row = 2 <= m.y < 2 + self.body_height() and 0 <= i < len(self.rows) and self.rows[i][0] == "action"
+        if m.kind == "move":
+            self.ui.hover.set(("help", i) if on_row else None)
+            return True
         if m.kind not in ("click", "double", "wheel_up", "wheel_down"):
             return True
         if m.kind in ("wheel_up", "wheel_down"):
             for _ in range(3):
                 self.move(-1 if m.kind == "wheel_up" else 1)
             return True
-        i = self.top + m.y - 2
-        if not (0 <= i < len(self.rows)) or self.rows[i][0] not in ("action",):
+        if not on_row:
             return True
         again = i == self.cursor
         self.cursor = i

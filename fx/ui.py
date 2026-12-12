@@ -7,6 +7,7 @@ import sys
 import time
 
 from .graphics import KITTY_DELETE_ALL, KITTY_FREE_ALL
+from .hover import Hover
 from .keys import display_key, key_name
 from .termcaps import TermCaps
 
@@ -44,6 +45,7 @@ class UI:
         self.shown = []           # (key, rect, mode) currently on the terminal
         self.graphics_dirty = False
         self.kitty_ids = {}       # picture key -> kitty image id already sent
+        self.hover = Hover()      # what the mouse is over, animated (see hover.py)
         # background work writes here when it finishes, so a waiting read_key
         # returns at once instead of at its next timeout
         self.wake_r, self.wake_w = os.pipe()
@@ -227,6 +229,20 @@ class UI:
                 char = " " if fg == bg else "▀"
                 self.put(y + r, x + col, char * (end - col), painter.image_attr(fg, bg))
                 col = end
+
+    # ---------- hover ----------
+    def hover_attr(self, target, role, attr=None):
+        """The hover colours for role when target is fully hovered, else attr
+        (default: role's own style)."""
+        if self.hover.on(target):
+            return self.painter.hover_attr(role)
+        return self.style(role) if attr is None else attr
+
+    def hover_bar(self, target, y, x):
+        """The animated bar at (y, x) while target is hovered or being left."""
+        f = self.hover.frame(target)
+        if f:
+            self.put(y, x, f[0], self.style("hover_accent") | curses.A_BOLD)
 
     def message(self, text, error=False):
         h, _ = self.size()
@@ -444,6 +460,13 @@ class UI:
         whatever is behind the box. Returns the chosen index or None."""
         if not items:
             return None
+        self.hover.reset()  # whatever was under the mouse is behind the box now
+        try:
+            return self._popup_list(title, items, index, on_move, redraw)
+        finally:
+            self.hover.reset()
+
+    def _popup_list(self, title, items, index, on_move, redraw):
         while True:
             if redraw:
                 redraw()
@@ -455,12 +478,17 @@ class UI:
             first = min(first, index)
             for r in range(rows):
                 i = first + r
-                attr = self.style("text")
                 if i == index:
-                    attr = self.painter.cursor(attr)
+                    attr = self.painter.cursor(self.style("text"))
+                else:
+                    attr = self.hover_attr(("popup", i), "text")
                 self.put(y + 1 + r, x + 1, f" {items[i]}".ljust(w - 2), attr, maxw=w - 2)
+                if i != index:
+                    self.hover_bar(("popup", i), y + 1 + r, x + 1)
             self.scr.refresh()
-            raw, name = self.read_key()
+            raw, name = self.read_key(30 if self.hover.animating else None, motion=True)
+            if name is None:
+                continue  # an animation frame
             if name == "enter":
                 return index
             if name in ("esc", "q"):
@@ -470,6 +498,10 @@ class UI:
                 inside = y + 1 <= raw.y < y + 1 + rows and x < raw.x < x + w - 1
                 if raw.kind == "back":
                     return None  # the mouse's back button cancels
+                if raw.kind == "move":
+                    over = first + raw.y - y - 1
+                    self.hover.set(("popup", over) if inside and over < len(items) else None)
+                    continue
                 if raw.kind not in ("click", "double", "wheel_up", "wheel_down"):
                     continue
                 if not inside:

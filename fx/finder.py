@@ -98,14 +98,17 @@ class Finder:
         rows = bh - 5
         self.cursor = max(0, min(self.cursor, len(items) - 1))
         first = max(0, self.cursor - rows + 1)
+        self.result_box = (y + 3, x + 2, bw - 4, first, rows, len(items))  # for the mouse
         for r in range(rows):
             i = first + r
             if i >= len(items):
                 break
-            attr = ui.style("dir" if items[i].endswith("/") else "text")
-            if i == self.cursor:
-                attr = ui.painter.cursor(attr)
+            role = "dir" if items[i].endswith("/") else "text"
+            target = ("finder", i)
+            attr = ui.painter.cursor(ui.style(role)) if i == self.cursor else ui.hover_attr(target, role)
             ui.put(y + 3 + r, x + 2, items[i].ljust(bw - 4), attr, maxw=bw - 4)
+            if i != self.cursor:
+                ui.hover_bar(target, y + 3 + r, x + 1)
         curses.curs_set(1)
         ui.scr.move(y + 1, min(x + 2 + len(prompt) + self.pos, x + bw - 2))
         ui.scr.refresh()
@@ -113,17 +116,23 @@ class Finder:
     # ---------- loop ----------
     def run(self):
         """Returns (absolute path, grep hit or None) or None if cancelled."""
+        self.ui.hover.reset()
         try:
             while True:
                 self.refresh()
                 busy = self.busy  # before and after drawing (see Shell.run)
                 self.draw()
                 busy = busy or self.busy
-                raw, name = self.ui.read_key(100 if busy else None)
+                wait = 30 if self.ui.hover.animating else (100 if busy else None)
+                raw, name = self.ui.read_key(wait, motion=True)
                 if name is None or name == "resize":
                     continue
                 if name == "esc" or (name == "mouse" and raw.kind == "back"):
                     return None
+                if name == "mouse":
+                    if self.mouse(raw):
+                        return self.choice()
+                    continue
                 if name == "enter":
                     return self.choice()
                 if name == "tab":
@@ -144,6 +153,23 @@ class Finder:
         finally:
             curses.curs_set(0)
             self.index.stop()
+            self.ui.hover.reset()
+
+    def mouse(self, m):
+        """Hover lights a result, a click selects it, a double-click (or a click
+        on the selected one) opens it: returns True to open."""
+        top, left, width, first, rows, count = getattr(self, "result_box", (0, 0, 0, 0, 0, 0))
+        i = first + m.y - top
+        over = top <= m.y < top + rows and left <= m.x < left + width and 0 <= i < count
+        if m.kind == "move":
+            self.ui.hover.set(("finder", i) if over else None)
+        elif m.kind in ("wheel_up", "wheel_down"):
+            self.cursor = max(0, self.cursor + (-3 if m.kind == "wheel_up" else 3))
+        elif m.kind in ("click", "double") and over:
+            again = i == self.cursor
+            self.cursor = i
+            return m.kind == "double" or again
+        return False
 
     def edit(self, raw, name):
         q, pos = self.query, self.pos

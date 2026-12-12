@@ -120,7 +120,8 @@ class Settings(View):
             kind, key = self.rows[i]
             y = 2 + r
             selected = i == self.cursor
-            text_attr = ui.painter.cursor(ui.style("text")) if selected else ui.style("text")
+            target = ("settings", i)
+            text_attr = ui.painter.cursor(ui.style("text")) if selected else ui.hover_attr(target, "text")
             if kind == "group":
                 title = key if key != "Colours" else f"Colours: {self.theme_name} ({note})"
                 if key == "Colours" and self.dirty:
@@ -137,6 +138,8 @@ class Settings(View):
                 ui.put(y, 4 + label_w, "  Sample  ", ui.style(key))
                 ui.put(y, 16 + label_w, ("* " if changed else "  ") + spec,
                        ui.style("marked" if changed else "dim"), maxw=w - label_w - 18)
+            if kind in ("option", "role") and not selected:
+                ui.hover_bar(target, y, 2)
         for i, hint in enumerate(HINTS):
             ui.bar(h - 3 + i, " " + hint, "status")
         self.draw_message()
@@ -159,14 +162,19 @@ class Settings(View):
         """Click selects a row; double-click (or clicking the selected row) acts on it."""
         if m.kind == "back":
             return "leave"  # the mouse's back button returns to Files
+        i = self.top + m.y - 2
+        on_row = 2 <= m.y < 2 + self.body_height() and 0 <= i < len(self.rows) \
+            and self.rows[i][0] in ("option", "role")
+        if m.kind == "move":
+            self.ui.hover.set(("settings", i) if on_row else None)
+            return True
         if m.kind not in ("click", "double", "wheel_up", "wheel_down"):
             return True
         if m.kind in ("wheel_up", "wheel_down"):
             for _ in range(3):
                 self.move(-1 if m.kind == "wheel_up" else 1)
             return True
-        i = self.top + m.y - 2
-        if not (0 <= i < len(self.rows)) or self.rows[i][0] not in ("option", "role"):
+        if not on_row:
             return True
         again = i == self.cursor
         self.cursor = i

@@ -1,4 +1,4 @@
-"""The animated hover highlight in the file list."""
+"""The animated hover highlight: the file list, tabs, Settings, Help, popups, the finder."""
 
 import os
 import time
@@ -66,6 +66,71 @@ class HoverTests(TempDirTest):
             off, on = fx.raw.find(b"\x1b[?1003l"), fx.raw.rfind(b"\x1b[?1003h")
             self.assertGreaterEqual(off, 0)
             self.assertGreater(on, off)                       # back on afterwards
+
+
+    # ---------- the rest of the UI ----------
+    def bar_and_background(self, fx, y, x_bar, x_text):
+        fx.pump(0.3)
+        return fx.cell(y, x_bar).data, fx.cell(y, x_bar).fg, fx.cell(y, x_text).bg
+
+    def test_tabs(self):
+        with self.fx() as fx:
+            line = fx.line(0)
+            x = line.index("Help")
+            fx.move(x + 1, 0, wait=0.01)
+            self.assertEqual(self.bar_and_background(fx, 0, x - 1, x + 1), ("▌", "ffaf00", "3a3a3a"))
+            fx.move(x + 1, 10, wait=0.4)                     # away again: the tab goes back
+            self.assertEqual(fx.line(0)[x - 1], " ")
+
+    def find(self, fx, text):
+        for y, line in enumerate(fx.lines()):
+            if text in line:
+                return y, line.index(text)
+        self.fail(f"{text!r} not on screen")
+
+    def test_settings_rows(self):
+        with self.fx() as fx:
+            fx.press(",")
+            y, x = self.find(fx, "Delete moves to trash")
+            fx.move(x + 3, y, wait=0.01)
+            self.assertEqual(self.bar_and_background(fx, y, 2, x + 3), ("▌", "ffaf00", "3a3a3a"))
+            fx.move(x + 3, y + 1, wait=0.4)
+            self.assertNotEqual(fx.cell(y, x + 3).bg, "3a3a3a")  # moved on: old row back to normal
+
+    def test_help_rows(self):
+        with self.fx() as fx:
+            fx.press("?")
+            y, x = self.find(fx, "Move up")
+            fx.move(x + 2, y, wait=0.01)
+            self.assertEqual(self.bar_and_background(fx, y, 2, x + 2), ("▌", "ffaf00", "3a3a3a"))
+
+    def test_popup_items(self):
+        with self.fx() as fx:
+            fx.press("S")
+            y, x = self.find(fx, "Size (largest first)")
+            fx.move(x + 2, y, wait=0.01)
+            # the box's first column holds the bar; "  " (room for ●) comes before the label
+            self.assertEqual(self.bar_and_background(fx, y, x - 3, x + 2), ("▌", "ffaf00", "3a3a3a"))
+            fx.press("<esc>")
+            self.assertNotIn("sort by", fx.text())
+
+    def test_sort_label(self):
+        with self.fx() as fx:
+            y, x = self.find(fx, "sort:name")
+            fx.move(x + 2, y, wait=0.01)
+            fx.pump(0.3)
+            self.assertEqual(fx.cell(y, x - 1).data, "▌")
+
+    def test_finder_results(self):
+        with self.fx() as fx:
+            fx.press("<ctrl-p>")
+            fx.type("f")  # f3.txt is listed, but not first (the selected result)
+            fx.expect("f0.txt")
+            y, x = self.find(fx, "f3.txt")
+            fx.move(x + 1, y, wait=0.01)
+            self.assertEqual(self.bar_and_background(fx, y, x - 1, x + 1), ("▌", "ffaf00", "3a3a3a"))
+            fx.click(x + 1, y, double=True)
+            self.assertIn("f3.txt", fx.line(fx.rows - 1) + fx.text())  # opened: back in Files
 
 
 if __name__ == "__main__":

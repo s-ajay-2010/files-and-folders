@@ -119,7 +119,7 @@ Mouse:
 
 fx reads mouse reports itself (SGR format) rather than through ncurses, which only knows buttons 1–5 and would mistake these two buttons for a left click.
 
-**Hover:** moving the mouse over the file list highlights the row under it, and an accent bar grows in at its left edge over about 0.1 s. When the mouse moves on, that row's bar shrinks back out. The colours come from the theme's `hover` and `hover_accent` roles, which you can change in the Settings colour editor. Hovering doesn't move the selection unless you turn on Settings → *Mouse hover selects the file* (`hover_selects = yes`); then resting on a row for 0.15 s selects it.
+**Hover:** moving the mouse over anything you can click highlights it, and an accent bar grows in at its left edge over about 0.1 s. That covers the file list, the tabs in the top bar, `sort:` in the status bar, the rows in Settings and Help, popup menus (sort, themes, renderer…), the finder's results and the welcome screen. The finder's results can now be clicked too (double-click to open). When the mouse moves on, the bar shrinks back out. The colours come from the theme's `hover` and `hover_accent` roles, which you can change in the Settings colour editor. Hovering doesn't move the selection unless you turn on Settings → *Mouse hover selects the file* (`hover_selects = yes`); then resting on a row for 0.15 s selects it.
 
 fx asks the terminal to report mouse movement only while it has the screen. It stops while your editor or a shell runs, and when fx exits.
 
@@ -418,6 +418,7 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/colors.py` | palette picker and colour editor popups |
 | `fx/welcome.py` | first-run setup screen |
 | `fx/ui.py` | shared drawing, prompts, popups and key capture |
+| `fx/hover.py` | the animated hover highlight, shared by every part of the UI |
 | `fx/keys.py` | actions, key names, presets, the `Keymap` class |
 | `fx/themes.py` | built-in themes, the `StyleSpec` style model, the curses `Painter` and palette swatches |
 | `fx/config.py` | loads and saves options, themes and keymap files |

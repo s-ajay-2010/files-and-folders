@@ -56,7 +56,8 @@ class Shell:
         self.tab_spans = []  # (start, end, key) for mouse clicks
         for key, label, action in TABS:
             text = self.tab_label(key, label, action)
-            ui.put(0, x, text, ui.style("tab_active" if key == self.active else "tab"))
+            ui.put(0, x, text, ui.hover_attr(("tab", key), "tab_active" if key == self.active else "tab"))
+            ui.hover_bar(("tab", key), 0, x)
             self.tab_spans.append((x, x + len(text), key))
             x += len(text) + 1
         path = self.display_path()
@@ -76,8 +77,9 @@ class Shell:
 
     # ---------- tabs ----------
     def switch_to(self, key):
-        if key != "files":
-            self.explorer.set_hover(None)
+        hover = self.ui.hover
+        if not (hover.target and hover.target[0] == "tab"):
+            hover.reset()  # the rows it was over are gone (the tab under the mouse stays lit)
         if key != self.active:
             self.active = key
             self.view.on_show()
@@ -144,10 +146,10 @@ class Shell:
             busy = busy or self.explorer.busy or self.explorer.progress() != before
             # while idle, wake once a second to notice caelestia scheme changes
             timeout = 150 if busy else (1000 if self.watcher else None)
-            if self.active == "files" and self.explorer.animating:
+            if self.ui.hover.animating or (self.active == "files" and self.explorer.animating):
                 timeout = 30  # next hover animation frame
             try:
-                raw, name = self.ui.read_key(timeout, motion=self.active == "files")
+                raw, name = self.ui.read_key(timeout, motion=True)
             except KeyboardInterrupt:
                 return
             self.check_scheme()
@@ -168,8 +170,15 @@ class Shell:
 
     def handle_mouse(self, m):
         if m.kind == "move":
-            if self.active == "files":
-                self.explorer.handle_mouse(m)
+            if m.y == 0:  # over the top bar: light up the tab under the mouse
+                tab = next((key for start, end, key in getattr(self, "tab_spans", []) if start <= m.x < end), None)
+                self.ui.hover.set(("tab", tab) if tab else None)
+                return
+            handler = getattr(self.view, "handle_mouse", None)
+            if handler:
+                handler(m)  # each view sets (or clears) the hover itself
+            else:
+                self.ui.hover.set(None)
             return
         if m.y == 0 and m.kind in ("click", "double"):
             for start, end, key in getattr(self, "tab_spans", []):

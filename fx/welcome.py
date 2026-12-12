@@ -93,11 +93,39 @@ class Welcome:
 
     def draw_list(self, top, items, index, width=26):
         ui = self.ui
+        self.list_box = (top, 2, width, len(items))  # for the mouse
         for i, item in enumerate(items):
-            attr = ui.style("text")
-            if i == index:
-                attr = ui.painter.cursor(attr)
+            target = ("welcome", self.page, i)
+            attr = ui.painter.cursor(ui.style("text")) if i == index else ui.hover_attr(target, "text")
             ui.put(top + i, 2, f" {item}".ljust(width), attr, maxw=width)
+            if i != index:
+                ui.hover_bar(target, top + i, 2)
+
+    def current_index(self):
+        return (self.km_index, self.theme_index, self.finish_index)[self.page]
+
+    def mouse(self, m):
+        """Hover lights an item, a click selects it, a double-click (or a click
+        on the selected item) chooses it. Returns True to start fx."""
+        top, left, width, count = getattr(self, "list_box", (0, 0, 0, 0))
+        i = m.y - top
+        over = 0 <= i < count and left <= m.x < left + width
+        if m.kind == "move":
+            self.ui.hover.set(("welcome", self.page, i) if over else None)
+        elif m.kind in ("click", "double") and over:
+            again = i == self.current_index()
+            if not again:
+                self.step(i - self.current_index())
+            if m.kind == "double" or again:
+                page = self.page
+                started = self.activate("enter")
+                if self.page != page:
+                    self.ui.hover.reset()  # a new page: different items under the mouse
+                return started
+        elif m.kind == "back" and self.page:
+            self.page -= 1
+            self.ui.hover.reset()
+        return False
 
     def draw_keymap_preview(self, top, x, name):
         ui = self.ui
@@ -134,10 +162,14 @@ class Welcome:
         """Returns True to start fx, False to quit."""
         while True:
             self.draw()
-            _, name = self.ui.read_key()
+            raw, name = self.ui.read_key(30 if self.ui.hover.animating else None, motion=True)
             if name in (None, "resize"):
                 continue
             self.msg = ""
+            if name == "mouse":
+                if self.mouse(raw):
+                    return self.finish()
+                continue
             if name in ("down", "j", "tab"):
                 self.step(1)
             elif name in ("up", "k", "shift-tab"):

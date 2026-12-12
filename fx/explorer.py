@@ -38,8 +38,6 @@ _PANE_FORWARD = _PANE_SETTABLE | {
     "leave_archive", "location_key", "location_display"}
 
 
-HOVER_BAR = "▏▎▍▌"          # the hover bar grows through these, one per frame
-HOVER_FRAME = 0.03           # seconds per animation frame
 HOVER_SELECT_DELAY = 0.15    # with hover_selects on: rest this long to select
 PREVIEW_BYTES = 256 * 1024   # how much of a file the preview pane reads
 PREVIEW_LINES = 3000         # and how many lines it shows (scrollable)
@@ -64,8 +62,6 @@ class Explorer(FileOps, NavOps, View):
         self.preview_for = None              # which file the scroll belongs to
         self.preview_total = 0               # lines in the current preview
         self.preview_rows = 1                # lines the preview pane can show
-        self.hover = None                    # (pane, screen row, since) under the mouse
-        self.leaving = []                    # rows the mouse left, still animating out
         self.hover_selected = False
         self.git = GitTracker()
         self.sizer = DirSizer()
@@ -280,48 +276,32 @@ class Explorer(FileOps, NavOps, View):
     # ---------- hover ----------
     def set_hover(self, target):
         """target: (pane, screen row) under the mouse, or None."""
-        now = time.monotonic()
-        current = self.hover[:2] if self.hover else None
-        if target == current:
-            return
-        if self.hover:
-            self.leaving.append((self.hover[0], self.hover[1], now))
-        self.leaving = [l for l in self.leaving if l[:2] != target]  # coming back: no exit animation
-        self.hover = (target[0], target[1], now) if target else None
-        self.hover_selected = False
+        hover = self.ui.hover
+        before = hover.target
+        hover.set(("list",) + tuple(target) if target else None)
+        if hover.target != before:
+            self.hover_selected = False
 
     def hover_frame(self, pane, y):
-        """(bar glyph, fully hovered) for a row, or None: the bar grows in over
-        a few frames on the row under the mouse and shrinks out on the row left."""
-        now = time.monotonic()
-        if self.hover and self.hover[:2] == (pane, y):
-            step = min(len(HOVER_BAR) - 1, int((now - self.hover[2]) / HOVER_FRAME))
-            return HOVER_BAR[step], step >= 1
-        for p, row, since in self.leaving:
-            if (p, row) == (pane, y):
-                step = len(HOVER_BAR) - 2 - int((now - since) / HOVER_FRAME)
-                return (HOVER_BAR[step], False) if step >= 0 else None
-        return None
+        """(bar glyph, fully hovered) for a list row, or None."""
+        return self.ui.hover.frame(("list", pane, y))
 
     @property
     def animating(self):
         """True while a hover animation (or hover-select wait) needs frames."""
-        now = time.monotonic()
-        self.leaving = [l for l in self.leaving if now - l[2] < HOVER_FRAME * len(HOVER_BAR)]
-        if self.leaving:
+        hover = self.ui.hover
+        if hover.animating:
             return True
-        if not self.hover:
-            return False
-        age = now - self.hover[2]
-        if age < HOVER_FRAME * len(HOVER_BAR):
-            return True
-        return self.cfg.hover_selects and not self.hover_selected
+        on_row = hover.target is not None and hover.target[0] == "list"
+        return on_row and self.cfg.hover_selects and not self.hover_selected
 
     def tick(self):
         """Per frame: with hover-select on, resting on a row selects it."""
-        if (self.hover and self.cfg.hover_selects and not self.hover_selected
-                and time.monotonic() - self.hover[2] >= HOVER_SELECT_DELAY):
-            pane_index, y, _ = self.hover
+        hover = self.ui.hover
+        on_row = hover.target is not None and hover.target[0] == "list"
+        if (on_row and self.cfg.hover_selects and not self.hover_selected
+                and time.monotonic() - hover.since >= HOVER_SELECT_DELAY):
+            _, pane_index, y = hover.target
             if pane_index < len(self.panes):
                 pane = self.panes[pane_index]
                 row = pane.top + y - 1
@@ -352,6 +332,10 @@ class Explorer(FileOps, NavOps, View):
                     pane = self.panes[i]
                     if x <= m.x < x + width and pane.top + m.y - 1 < len(pane.entries):
                         target = (i, m.y)
+            span = getattr(self, "sort_span", None)
+            if target is None and span and m.y == span[0] and span[1] <= m.x < span[2]:
+                self.ui.hover.set(("sort",))  # the status bar's sort label opens a menu
+                return True
             self.set_hover(target)
             return True
         if not 1 <= m.y <= lh:
@@ -663,6 +647,10 @@ class Explorer(FileOps, NavOps, View):
         self.ui.bar(h - 2, (left.ljust(start) + right)[:w], "status")
         at = right.find("sort:")  # clicking it opens the sort menu
         self.sort_span = (h - 2, start + at, start + at + len(right[at:].split("  ")[0])) if at >= 0 else None
+        if self.sort_span and start + at < w:
+            y, x0, x1 = self.sort_span
+            self.ui.put(y, x0, right[at:at + x1 - x0], self.ui.hover_attr(("sort",), "status"), maxw=w - x0)
+            self.ui.hover_bar(("sort",), y, x0 - 1)
 
     # ---------- keys ----------
     def handle_key(self, raw, name):
