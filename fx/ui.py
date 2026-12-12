@@ -1,5 +1,6 @@
 """Shared curses helpers: safe drawing, boxes, prompts and key capture."""
 
+import contextlib
 import curses
 import os
 import select
@@ -46,6 +47,7 @@ class UI:
         self.graphics_dirty = False
         self.kitty_ids = {}       # picture key -> kitty image id already sent
         self.hover = Hover()      # what the mouse is over, animated (see hover.py)
+        self.deferred = 0         # inside offscreen(): build the screen, don't send it yet
         # background work writes here when it finishes, so a waiting read_key
         # returns at once instead of at its next timeout
         self.wake_r, self.wake_w = os.pipe()
@@ -89,8 +91,28 @@ class UI:
         """Pictures must be redrawn (after a popup, a resize or a subprocess)."""
         self.graphics_dirty = True
 
+    @contextlib.contextmanager
+    def offscreen(self):
+        """Redraw the screen behind a popup without sending it: the popup's own
+        refresh then sends background and popup together, so nothing flashes."""
+        self.deferred += 1
+        try:
+            yield
+        finally:
+            self.deferred -= 1
+
+    def flush(self):
+        """scr.refresh(), unless offscreen() holds it back."""
+        if self.deferred:
+            self.scr.noutrefresh()
+        else:
+            self.scr.refresh()
+
     def present(self):
         """Refresh curses, then draw any pictures on top."""
+        if self.deferred:
+            self.scr.noutrefresh()  # pictures stay hidden while a popup is up
+            return
         current = [(o.key, o.rect, o.mode) for o in self.overlays]
         changed = current != self.shown
         if changed:
@@ -461,15 +483,19 @@ class UI:
         if not items:
             return None
         self.hover.reset()  # whatever was under the mouse is behind the box now
+        self.hide_graphics()  # curses can't paint the box over pixels
         try:
             return self._popup_list(title, items, index, on_move, redraw)
         finally:
             self.hover.reset()
 
     def _popup_list(self, title, items, index, on_move, redraw):
+        background = True  # the screen behind needs drawing (first time, resize, theme preview)
         while True:
-            if redraw:
-                redraw()
+            if redraw and background:
+                with self.offscreen():
+                    redraw()
+            background = False
             sh, _ = self.size()
             rows = min(len(items), max(1, sh - 6))
             y, x, h, w = self.centered_box(rows + 2, max(len(t) for t in items) + 8,
@@ -488,7 +514,10 @@ class UI:
             self.scr.refresh()
             raw, name = self.read_key(30 if self.hover.animating else None, motion=True)
             if name is None:
-                continue  # an animation frame
+                continue  # an animation frame: only the box changes
+            if name == "resize":
+                background = True
+                continue
             if name == "enter":
                 return index
             if name in ("esc", "q"):
@@ -522,6 +551,7 @@ class UI:
                 index, moved = (index - 1) % len(items), True
             if moved and on_move:
                 on_move(index)
+                background = True  # e.g. a theme preview recolours everything
 
 
 def keys_label(keys, empty="(none)"):

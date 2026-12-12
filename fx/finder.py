@@ -79,7 +79,8 @@ class Finder:
     # ---------- drawing ----------
     def draw(self):
         ui = self.ui
-        self.explorer.repaint()
+        with ui.offscreen():  # sent together with the box below: no flashing
+            self.explorer.repaint()
         h, w = ui.size()
         bw, bh = min(w - 4, 110), max(8, h - 4)
         title = "find files" if self.mode == "name" else "search inside files"
@@ -117,6 +118,7 @@ class Finder:
     def run(self):
         """Returns (absolute path, grep hit or None) or None if cancelled."""
         self.ui.hover.reset()
+        self.ui.hide_graphics()  # curses can't paint the box over pixels
         try:
             while True:
                 self.refresh()

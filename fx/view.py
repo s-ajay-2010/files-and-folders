@@ -51,4 +51,4 @@ class View:
         else:
             self.ui.scr.erase()
             self.draw()
-            self.ui.scr.refresh()
+            self.ui.flush()

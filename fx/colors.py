@@ -20,7 +20,8 @@ def pick_color(ui, repaint, title, current):
     cols = 16 if n >= 16 else 8
     idx = current if 0 <= current < n else 0
     while True:
-        repaint()
+        with ui.offscreen():  # sent together with the popup: no flashing
+            repaint()
         rows = (n + cols - 1) // cols
         sh, sw = ui.size()
         # the colour-pair pool holds ~240 swatches, so show at most 15 rows at once
@@ -83,7 +84,8 @@ def edit_style(ui, repaint, role, label, spec_text, on_change):
         on_change(str(spec))
 
     while True:
-        repaint()
+        with ui.offscreen():  # sent together with the popup: no flashing
+            repaint()
         y, x, h, w = ui.centered_box(len(fields) + 8, 54, f"Colour: {label}",
                                      "Enter done  Esc cancel")
         top = y + 2

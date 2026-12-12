@@ -4,7 +4,7 @@ import os
 import time
 import unittest
 
-from tests.helpers import TempDirTest, make_tree, simple_pdf
+from tests.helpers import TempDirTest, make_png, make_tree, simple_pdf
 from tests.tui.harness import FX, VIM_CONFIG, needs_pyte
 
 GRUVBOX = VIM_CONFIG + "theme = gruvbox\n"   # hover: background 237 (3a3a3a), bar 214 (ffaf00)
@@ -131,6 +131,26 @@ class HoverTests(TempDirTest):
             self.assertEqual(self.bar_and_background(fx, y, x - 1, x + 1), ("▌", "ffaf00", "3a3a3a"))
             fx.click(x + 1, y, double=True)
             self.assertIn("f3.txt", fx.line(fx.rows - 1) + fx.text())  # opened: back in Files
+
+    def test_popup_hover_does_not_flicker(self):
+        """Hovering in a popup repaints only the popup: the screen behind it
+        (and a picture there) is not sent again for every animation frame."""
+        make_png(self.path("a.png"), 64, 48, (200, 30, 40))
+        cfg = "[options]\nkeymap = vim\ntheme = gruvbox\nimage_renderer = sixel\n"
+        with FX(self.tmp, config=cfg, home=self.path(".home")) as fx:
+            fx.press("/").type("a.png").press("<enter>")
+            fx.pump(1.0)
+            self.assertIn(b"\x1bP", fx.raw)          # the picture is up
+            fx.press("S")
+            y, x = self.find(fx, "Size (largest first)")
+            fx.raw = b""
+            for k in range(6):
+                fx.move(x + 2, y + k % 3, wait=0.2)
+            self.assertNotIn(b"\x1bP", fx.raw)       # not re-sent while hovering
+            self.assertLess(len(fx.raw), 10_000)     # just the popup's rows
+            fx.raw = b""
+            fx.press("<esc>", wait=0.6)
+            self.assertIn(b"\x1bP", fx.raw)          # back once the popup closes
 
 
 if __name__ == "__main__":
