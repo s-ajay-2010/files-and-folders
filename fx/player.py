@@ -38,6 +38,7 @@ class Player:
         self.kitty_turn = 0
         self.kitty_shown = None
         self.message = ""
+        self.pool = None  # sixel encoders, started when needed
         # kitty can read frames from shared memory when it runs on this machine
         local = not (os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
         self.shm = "/dev/shm" if local and os.path.isdir("/dev/shm") else None
@@ -57,8 +58,12 @@ class Player:
         self.pos = t
         self.ended = False
         if self.video:
+            mode = self.mode()
+            if mode == "sixel" and self.pool is None:
+                self.pool = media.SixelPool()
             self.reader = media.FrameReader(self.path, t, *self.frame_size(), self.fps(),
-                                            fmt="jpeg" if self.mode() == "iterm" else "rgb")
+                                            fmt={"iterm": "jpeg", "sixel": "sixel"}.get(mode, "rgb"),
+                                            pool=self.pool)
         self.last_rows = {}  # text mode: rows already on screen, to send only changes
         if self.info.has_audio and not self.muted and not self.paused:
             if not self.audio.play(self.path, t, self.volume):
@@ -77,6 +82,8 @@ class Player:
             return "kitty"
         if self.explorer.picture_mode() == "iterm":
             return "iterm"  # JPEG frames from ffmpeg, decoded by the terminal
+        if self.explorer.picture_mode() == "sixel" and media.sixel_video_possible():
+            return "sixel"  # real pixels (foot, xterm…): ffmpeg dithers, workers encode
         caps = self.ui.caps
         if caps.truecolor or self.explorer.picture_mode() in ("truecolor", "sixel"):
             return "truecolor"
@@ -93,6 +100,11 @@ class Player:
         vw, vh = self.info.width or 16, self.info.height or 9
         if self.mode() == "kitty":
             tw, th = Target(min(cols * cw, 800), min(rows * ch, 450)).size(vw, vh)
+        elif self.mode() == "sixel":
+            # real pixels at the terminal's own size (sixel isn't scaled), capped
+            # so the encoders keep up with 30 fps
+            tw, th = Target(min(cols * cw, 960), min(rows * ch, 540)).size(vw, vh)
+            tw, th = tw - tw % 2, max(6, th - th % 6)
         elif self.mode() == "iterm":
             tw, th = Target(min(cols * cw, 960), min(rows * ch, 540)).size(vw, vh)  # plenty for a terminal pane
             tw, th = tw - tw % 2, th - th % 2  # MJPEG wants even sizes
@@ -140,7 +152,12 @@ class Player:
     def show_frame(self, t, rgb):
         y, x, cols, rows = self.area()
         tw, th = self.reader.width, self.reader.height
-        if self.mode() == "iterm":
+        if self.mode() == "sixel":
+            cw, ch = self.ui.caps.cell_px or (8, 16)
+            used_cols, used_rows = -(-tw // cw), -(-th // ch)
+            goto = b"\x1b[%d;%dH" % (y + 1 + max(0, (rows - used_rows) // 2), x + 1 + max(0, (cols - used_cols) // 2))
+            self.ui.write_raw(goto + rgb)  # already sixel, from the worker pool
+        elif self.mode() == "iterm":
             # the terminal scales the JPEG itself: ask for the largest box with the
             # video's shape that fits (cells are about twice as tall as wide)
             cw, ch = self.ui.caps.cell_px or (8, 16)
@@ -212,6 +229,8 @@ class Player:
                     return
         finally:
             self.stop_streams()
+            if self.pool is not None:
+                self.pool.close()
             if self.kitty_shown is not None:
                 self.ui.write_raw(graphics.KITTY_DELETE_ALL)
             if self.shm:  # kitty deletes frames it reads; clear any it didn't

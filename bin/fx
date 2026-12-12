@@ -7,4 +7,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 from fx.app import main  # noqa: E402
 
-sys.exit(main())
+# guarded: worker processes (sixel video) re-import this file and must not start fx
+if __name__ == "__main__":
+    sys.exit(main())

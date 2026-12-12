@@ -197,12 +197,14 @@ class FrameReader:
     frames holds (timestamp in seconds, bytes); it is kept short so memory
     stays small and seeking is quick."""
 
-    def __init__(self, path, start, width, height, fps, max_queue=6, fmt="rgb"):
-        """fmt: 'rgb' raw pixels (for fx to encode) or 'jpeg' (ffmpeg encodes;
-        for terminals that take images, which then decode them natively)."""
-        self.fmt = fmt
+    def __init__(self, path, start, width, height, fps, max_queue=6, fmt="rgb", pool=None, colours=128):
+        """fmt: 'rgb' raw pixels (for fx to encode), 'jpeg' (ffmpeg encodes; for
+        terminals that take images and decode them natively) or 'sixel'
+        (ffmpeg picks a palette per frame and dithers, then pool, a
+        SixelPool, turns the indexed pixels into sixel in parallel)."""
+        self.fmt, self.pool = fmt, pool
         self.width, self.height, self.fps = width, height, fps
-        self.frame_bytes = width * height * 3
+        self.frame_bytes = width * height * 3 if fmt != "sixel" else width * height + 1024
         self.start = start
         self.frames = deque()
         self.max_queue = max_queue
@@ -210,10 +212,26 @@ class FrameReader:
         self.done = False
         self.stopped = False
         vf = f"fps={fps:g},scale={width}:{height}:flags=area"
+        if fmt == "sixel":
+            # a palette made for each frame, applied with ordered dithering; output
+            # is one index byte per pixel followed by the 256-entry palette (BGRA)
+            # (the palette is built from a quarter-size copy: twice as fast, same colours)
+            sw, sh = max(2, width // 4), max(2, height // 4)
+            vf += (f",split[a][b];[a]scale={sw}:{sh}:flags=area,"
+                   f"palettegen=stats_mode=single:max_colors={colours}:reserve_transparent=0[p];"
+                   "[b][p]paletteuse=new=1:dither=bayer:bayer_scale=3")
+            output = ["-f", "rawvideo", "-pix_fmt", "pal8", "-"]
+        elif fmt == "jpeg":
+            output = ["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"]
+        else:
+            output = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        if fmt == "sixel":
+            # a filter graph reads its input by label and makes its own output
+            filters = ["-filter_complex", "[0:v:0]" + vf]
+        else:
+            filters = ["-map", "0:v:0", "-vf", vf]
         self.proc = subprocess.Popen(
-            ["ffmpeg", "-v", "quiet", "-nostdin", "-ss", f"{start:.3f}", "-i", path, "-map", "0:v:0",
-             "-vf", vf] + (["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"] if fmt == "jpeg"
-                           else ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]),
+            ["ffmpeg", "-v", "quiet", "-nostdin", "-ss", f"{start:.3f}", "-i", path] + filters + output,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
             start_new_session=True)
         self.thread = threading.Thread(target=self._read, daemon=True)
@@ -249,10 +267,22 @@ class FrameReader:
                 yield buf[start:end + 2]
                 buf = buf[end + 2:]
 
+    def _sixel_frames(self, stream):
+        """Indexed frames, encoded to sixel by the pool in parallel, in order."""
+        pending = deque()
+        w, h = self.width, self.height
+        for raw in self._raw_frames(stream):
+            pending.append(self.pool.encode(raw, w, h))
+            while len(pending) > self.pool.workers + 1 or (pending and pending[0].done()):
+                yield pending.popleft().result()
+        while pending and not self.stopped:
+            yield pending.popleft().result()
+
     def _read(self):
         index = 0
         stream = self.proc.stdout
-        frames = self._jpeg_frames(stream) if self.fmt == "jpeg" else self._raw_frames(stream)
+        frames = (self._jpeg_frames(stream) if self.fmt == "jpeg" else
+                  self._sixel_frames(stream) if self.fmt == "sixel" else self._raw_frames(stream))
         for data in frames:
             if self.stopped:
                 break
@@ -313,3 +343,42 @@ class AudioPlayer:
     def stop(self):
         _stop(self.proc)
         self.proc = None
+
+
+# ---------------------------------------------------------------------------
+# sixel video: encoding in parallel worker processes
+# ---------------------------------------------------------------------------
+
+def _encode_sixel(raw, w, h):
+    """Runs in a worker process: indexed pixels + BGRA palette -> sixel bytes."""
+    from .graphics import sixel_indexed
+    pal = raw[w * h:]
+    palette = [(pal[4 * i + 2], pal[4 * i + 1], pal[4 * i]) for i in range(256)]
+    return sixel_indexed(raw[:w * h], palette, w, h)
+
+
+def sixel_video_possible():
+    try:
+        import numpy  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+class SixelPool:
+    """A few worker processes that turn video frames into sixel. Separate
+    processes (not threads) so encoding runs truly in parallel."""
+
+    def __init__(self, workers=None):
+        import concurrent.futures
+        import multiprocessing
+        self.workers = workers or max(1, min(3, (os.cpu_count() or 2) - 1))
+        # spawn, not fork: fx has threads running, and forking those is unsafe
+        self.executor = concurrent.futures.ProcessPoolExecutor(
+            self.workers, mp_context=multiprocessing.get_context("spawn"))
+
+    def encode(self, raw, w, h):
+        return self.executor.submit(_encode_sixel, raw, w, h)
+
+    def close(self):
+        self.executor.shutdown(wait=False, cancel_futures=True)

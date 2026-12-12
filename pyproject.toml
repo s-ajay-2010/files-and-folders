@@ -14,7 +14,8 @@ dependencies = []  # the standard library is enough; the extras add more formats
 [project.optional-dependencies]
 pictures = ["Pillow"]
 highlight = ["Pygments"]
-all = ["Pillow", "Pygments"]
+video = ["numpy"]
+all = ["Pillow", "Pygments", "numpy"]
 test = ["pyte"]
 
 [project.scripts]

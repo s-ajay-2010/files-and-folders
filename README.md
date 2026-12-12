@@ -37,6 +37,7 @@ ln -s "$PWD/bin/fx" ~/.local/bin/fx   # put it on your PATH
 | Pygments | syntax highlighting for hundreds of languages (a built-in highlighter covers Python, JS/TS, shell, C/C++, Go, Rust and Java) |
 | Poppler (`pdftotext`, `pdftoppm`) | better PDF text and page pictures |
 | FFmpeg (`ffmpeg`, `ffprobe`, `ffplay`) | video and audio previews and playback |
+| NumPy | real-pixel video in sixel terminals such as foot (without it, video there is drawn with coloured character cells) |
 | ripgrep (`rg`) | faster search inside files |
 | `7z` | 7z, rar and iso archives |
 | `git` | status marks and the branch name |
@@ -266,7 +267,8 @@ How playback works:
 - `ffmpeg` decodes the video into frames sized for your terminal on a background thread, and `ffplay` plays the sound with no window.
 - One clock drives both. Frames that arrive late are dropped, so the picture keeps up with the sound.
 - In **kitty**, frames are real pixels (up to 800×450, 24 fps). When kitty runs on the same machine, frames go through shared memory (`/dev/shm`) instead of being encoded into the terminal stream. Over SSH they're sent inline.
-- **Everywhere else**, frames are drawn with `▀` half blocks in 24-bit colour (256 colours if the terminal lacks it) at up to 30 fps. Sixel terminals use half blocks too, because encoding sixel in Python is too slow for video.
+- In **sixel terminals** (foot, xterm, WezTerm, Konsole…), frames are real pixels too: up to 960×540 at 30 fps, at the terminal's own pixel size. `ffmpeg` picks a palette of 128 colours for each frame and dithers it; a few worker processes turn the frames into sixel with NumPy in parallel. Without NumPy, sixel terminals use half blocks.
+- **Everywhere else**, frames are drawn with `▀` half blocks in 24-bit colour (256 colours if the terminal lacks it) at up to 30 fps.
 
 Video formats: `.mp4 .mkv .webm .mov .avi .wmv .flv .mpg .ts .m2ts .3gp .ogv …`. Audio formats: `.mp3 .flac .ogg .opus .m4a .aac .wav .wma .aiff .ape .mka .wv …`. Playback needs FFmpeg (`ffmpeg`, `ffprobe`; `ffplay` for sound). Without it, fx says so, and `o` still works.
 

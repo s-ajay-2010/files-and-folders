@@ -208,6 +208,93 @@ class InlineImage:
         self.png = png
 
 
+def _run_bytes(np, values, lengths):
+    """Sixel bytes for runs of one character, built entirely in numpy: a run
+    of under 4 is the character repeated, a longer one is '!' + count + char.
+    Returns (bytes array, byte offset of each run)."""
+    longrun = lengths >= 4
+    digits = 1 + (lengths >= 10) + (lengths >= 100) + (lengths >= 1000)
+    size = np.where(longrun, digits + 2, lengths)
+    offset = np.cumsum(size) - size
+    buf = np.empty(int(size.sum()), dtype=np.uint8)
+    # short runs: the character, repeated
+    s_len = lengths[~longrun]
+    if s_len.size:
+        s_off = np.repeat(offset[~longrun], s_len)
+        within = np.arange(s_off.size) - np.repeat(np.cumsum(s_len) - s_len, s_len)
+        buf[s_off + within] = np.repeat(values[~longrun], s_len)
+    # long runs: '!', the decimal count, the character
+    l_off, l_len, l_dig = offset[longrun], lengths[longrun], digits[longrun]
+    if l_off.size:
+        buf[l_off] = 33  # '!'
+        for j in range(4):
+            has = l_dig > j
+            power = 10 ** (l_dig[has] - 1 - j)
+            buf[l_off[has] + 1 + j] = (l_len[has] // power) % 10 + 48
+        buf[l_off + 1 + l_dig] = values[longrun]
+    return buf, offset
+
+
+def sixel_indexed(indices, palette, w, h):
+    """Sixel from palette-indexed pixels (w*h index bytes) and a palette of
+    (r, g, b) tuples, fast enough for video.
+
+    All bands at once, in numpy: a dense (band, colour, column) array gets
+    each pixel's bit (1 << row within the band) in six vectorised writes; the
+    (band, colour) lines that have pixels are then run-length encoded and
+    turned into bytes together. Python only joins each line's bytes.
+    Raises ImportError without numpy."""
+    import numpy as np
+    idx = np.frombuffer(indices, dtype=np.uint8, count=w * h).reshape(h, w)
+    # only the colours in use get a plane: a smaller array is a faster one
+    used = np.flatnonzero(np.bincount(idx.ravel(), minlength=256))
+    lut = np.zeros(256, dtype=np.uint8)
+    lut[used] = np.arange(used.size)
+    idx = lut[idx]
+    bands = (h + 5) // 6
+    bits = np.zeros((bands, used.size, w), dtype=np.uint8)
+    cols = np.arange(w)[None, :]
+    for r in range(6):
+        rows = idx[r::6]                                    # row r of every band
+        bits[np.arange(rows.shape[0])[:, None], rows, cols] |= 1 << r
+    present = np.argwhere(bits.any(axis=2))                 # (band, colour), in band order
+    lines = bits[present[:, 0], present[:, 1]] + 63         # 63 = '?', "no pixel here"
+    flat = lines.ravel()
+    brk = np.empty(flat.size, dtype=bool)                   # runs never cross into the next line
+    brk[0] = True
+    brk[1:] = flat[1:] != flat[:-1]
+    brk[::w] = True
+    starts = np.flatnonzero(brk)
+    lengths = np.diff(np.append(starts, flat.size))
+    values = flat[starts]
+    line_of = starts // w
+    last = np.append(line_of[1:] != line_of[:-1], True)
+    keep = ~(last & (values == 63))                         # a trailing run of '?' adds nothing
+    values, lengths, line_of = values[keep], lengths[keep], line_of[keep]
+    buf, offset = _run_bytes(np, values, lengths)
+    data = buf.tobytes()
+    ends = np.append(offset[1:], buf.size).tolist()
+    offset = offset.tolist()
+    firsts = np.flatnonzero(np.append(True, line_of[1:] != line_of[:-1]))
+    bounds = np.append(firsts, line_of.size).tolist()
+    line_ids = line_of[firsts].tolist()
+    band_of, colour_of = present[:, 0].tolist(), used[present[:, 1]].tolist()
+
+    out = [b'\x1bP0;1;0q"1;1;%d;%d' % (w, h)]
+    out += [b"#%d;2;%d;%d;%d" % (c, palette[c][0] * 100 // 255, palette[c][1] * 100 // 255,
+                                 palette[c][2] * 100 // 255) for c in used.tolist()]
+    band_prev, pieces = 0, []
+    for k, line in enumerate(line_ids):
+        band = band_of[line]
+        if band != band_prev:
+            out.append(b"$".join(pieces) + b"-" * (band - band_prev))
+            pieces, band_prev = [], band
+        pieces.append(b"#%d" % colour_of[line] + data[offset[bounds[k]]:ends[bounds[k + 1] - 1]])
+    out.append(b"$".join(pieces) + b"-")
+    out.append(b"\x1b\\")
+    return b"".join(out)
+
+
 # ---------------------------------------------------------------------------
 # kitty
 # ---------------------------------------------------------------------------
