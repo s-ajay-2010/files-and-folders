@@ -137,6 +137,22 @@ class KeyEditor(View):
             if result == "leave" and self.close():
                 return
 
+    # ---------- mouse ----------
+    def handle_mouse(self, m):
+        """Click selects a row; double-click (or clicking the selected row) acts on it."""
+        if m.kind in ("wheel_up", "wheel_down"):
+            for _ in range(3):
+                self.move(-1 if m.kind == "wheel_up" else 1)
+            return True
+        i = self.top + m.y - 2
+        if not (0 <= i < len(self.rows)) or self.rows[i][0] not in ("action",):
+            return True
+        again = i == self.cursor
+        self.cursor = i
+        if m.kind == "double" or again:
+            self.cmd_rebind()
+        return True
+
     def move(self, step):
         i = self.cursor
         while True:

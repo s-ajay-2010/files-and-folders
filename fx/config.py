@@ -42,6 +42,7 @@ class Config:
         self.welcome = self._bool(opts, "welcome", False)
         self.image_previews = self._bool(opts, "image_previews", True)
         self.trash = self._bool(opts, "trash", True)
+        self.mouse = self._bool(opts, "mouse", True)
         self.pdf_preview = opts.get("pdf_preview", "auto").strip()
         if self.pdf_preview not in ("auto", "page", "text"):
             self.warnings.append("config: pdf_preview must be auto, page or text")
@@ -218,6 +219,8 @@ def default_config_text():
            "image_previews = yes",
            "; delete moves files to the trash (undo with u); no = delete permanently",
            "trash = yes",
+           "; clicks and the mouse wheel; no = leave the mouse to the terminal (text selection)",
+           "mouse = yes",
            "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
            "image_renderer = auto",
            "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),",

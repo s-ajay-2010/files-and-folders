@@ -27,6 +27,7 @@ OPTIONS = [
     ("show_hidden", "Show hidden files"),
     ("welcome", "Show welcome screen at startup"),
     ("trash", "Delete moves to trash"),
+    ("mouse", "Mouse (off: the terminal selects text)"),
     ("image_previews", "Picture previews"),
     ("image_renderer", "Picture renderer"),
     ("pdf_preview", "PDF preview"),
@@ -67,7 +68,7 @@ class Settings(View):
     def option_value(self, key):
         if key == "show_hidden":
             return "[x]" if self.cfg.show_hidden else "[ ]"
-        if key in ("welcome", "image_previews", "trash"):
+        if key in ("welcome", "image_previews", "trash", "mouse"):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
@@ -137,6 +138,22 @@ class Settings(View):
             return True
         return False
 
+    # ---------- mouse ----------
+    def handle_mouse(self, m):
+        """Click selects a row; double-click (or clicking the selected row) acts on it."""
+        if m.kind in ("wheel_up", "wheel_down"):
+            for _ in range(3):
+                self.move(-1 if m.kind == "wheel_up" else 1)
+            return True
+        i = self.top + m.y - 2
+        if not (0 <= i < len(self.rows)) or self.rows[i][0] not in ("option", "role"):
+            return True
+        again = i == self.cursor
+        self.cursor = i
+        if m.kind == "double" or again:
+            self.cmd_activate()
+        return True
+
     def move(self, step):
         i = self.cursor
         while 0 <= i + step < len(self.rows):
@@ -171,13 +188,15 @@ class Settings(View):
         kind, key = self.row
         if kind == "role":
             self.edit_role(key)
-        elif key in ("show_hidden", "welcome", "image_previews", "trash"):
+        elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})
             except OSError as e:
                 self.error(f"Not saved: {e.strerror}")
                 return
+            if key == "mouse":
+                self.ui.set_mouse(value)
             if key == "show_hidden":
                 self.shell.explorer.show_hidden = value
                 self.shell.explorer.reload_keep()

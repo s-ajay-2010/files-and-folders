@@ -8,6 +8,17 @@ from .keys import display_key, key_name
 from .termcaps import TermCaps
 
 
+# the wheel-down button (button 5) isn't named in every curses build
+WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0x200000)
+
+
+class Mouse:
+    __slots__ = ("x", "y", "kind")
+
+    def __init__(self, x, y, kind):
+        self.x, self.y, self.kind = x, y, kind
+
+
 class UI:
     def __init__(self, scr, painter, caps=None):
         self.scr = scr
@@ -174,7 +185,46 @@ class UI:
                 curses.update_lines_cols()
                 self.caps.refresh_cell_size()
                 self.invalidate_graphics()
+            elif name == "mouse":
+                event = self.read_mouse()
+                if event is None:
+                    continue  # movement or a button we don't use
+                return event, "mouse"
             return raw, name
+
+    # ---------- mouse ----------
+    def set_mouse(self, on):
+        """Report clicks and the wheel (off: the terminal selects text as usual)."""
+        mask = 0
+        if on:
+            # clicks only (not press/release), so curses can tell double-clicks apart
+            mask = (curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED
+                    | curses.BUTTON4_PRESSED | WHEEL_DOWN)
+        try:
+            curses.mousemask(mask)
+            curses.mouseinterval(200 if on else 0)
+        except curses.error:
+            pass
+
+    def read_mouse(self):
+        """The last mouse event as Mouse(x, y, kind) or None.
+
+        kind: 'click', 'double', 'wheel_up' or 'wheel_down'."""
+        try:
+            _, x, y, _, bstate = curses.getmouse()
+        except curses.error:
+            return None
+        if bstate & curses.BUTTON1_DOUBLE_CLICKED:
+            kind = "double"
+        elif bstate & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+            kind = "click"
+        elif bstate & curses.BUTTON4_PRESSED:
+            kind = "wheel_up"
+        elif bstate & WHEEL_DOWN:
+            kind = "wheel_down"
+        else:
+            return None
+        return Mouse(x, y, kind)
 
     def prompt(self, label, initial=""):
         """Single-line input on the bottom row. Returns None on Esc."""
@@ -280,13 +330,27 @@ class UI:
                     attr = self.painter.cursor(attr)
                 self.put(y + 1 + r, x + 1, f" {items[i]}".ljust(w - 2), attr, maxw=w - 2)
             self.scr.refresh()
-            _, name = self.read_key()
+            raw, name = self.read_key()
             if name == "enter":
                 return index
             if name in ("esc", "q"):
                 return None
             moved = False
-            if name in ("down", "j", "tab"):
+            if name == "mouse":
+                inside = y + 1 <= raw.y < y + 1 + rows and x < raw.x < x + w - 1
+                if not inside:
+                    if raw.kind in ("click", "double"):
+                        return None  # clicking outside closes the popup
+                elif raw.kind in ("wheel_up", "wheel_down"):
+                    step = -1 if raw.kind == "wheel_up" else 1
+                    index, moved = max(0, min(len(items) - 1, index + step)), True
+                else:
+                    picked = first + raw.y - y - 1
+                    if picked < len(items):
+                        if raw.kind == "double" or picked == index:
+                            return picked  # double-click, or click the highlighted item
+                        index, moved = picked, True
+            elif name in ("down", "j", "tab"):
                 index, moved = (index + 1) % len(items), True
             elif name in ("up", "k", "shift-tab"):
                 index, moved = (index - 1) % len(items), True

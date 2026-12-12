@@ -42,6 +42,8 @@ ACTIONS = [
     ("edit", "Open in $EDITOR", "Programs"),
     ("open_system", "Open with system default app", "Programs"),
     ("shell", "Run a shell in this directory", "Programs"),
+    ("other_pane", "Switch pane (opens a second pane)", "View"),
+    ("toggle_dual", "One pane / two panes", "View"),
     ("next_tab", "Next tab", "fx"),
     ("prev_tab", "Previous tab", "fx"),
     ("help", "Help and keybindings tab", "fx"),
@@ -59,7 +61,7 @@ PRESETS = {
         "page_up": ["pgup", "ctrl-b", "ctrl-u"], "open": ["l", "enter", "right"],
         "parent": ["h", "left", "backspace"], "home": ["~"],
         "back": ["H"], "forward": ["L"], "find": ["ctrl-p"], "grep": ["ctrl-g"],
-        "add_bookmark": ["m"], "bookmarks": ["'"], "filter": ["/"],
+        "add_bookmark": ["m"], "bookmarks": ["'"], "other_pane": ["w"], "toggle_dual": ["W"], "filter": ["/"],
         "clear": ["c"], "toggle_hidden": ["."], "sort": ["s"], "reverse": ["r"],
         "next_theme": ["t"], "pick_theme": ["T"], "mark": ["space"],
         "new_file": ["a"], "new_dir": ["A"], "rename": ["R"], "copy": ["y"],
@@ -72,7 +74,8 @@ PRESETS = {
         "down": ["down"], "up": ["up"], "top": ["home"], "bottom": ["end"],
         "page_down": ["pgdn"], "page_up": ["pgup"], "open": ["enter", "right"],
         "parent": ["backspace", "left"], "home": ["~"], "back": ["ctrl-u"], "forward": ["ctrl-y"],
-        "find": ["ctrl-p"], "grep": ["ctrl-g"], "add_bookmark": ["ctrl-d"], "bookmarks": ["ctrl-b"], "filter": ["/", "ctrl-f"],
+        "find": ["ctrl-p"], "grep": ["ctrl-g"], "add_bookmark": ["ctrl-d"], "bookmarks": ["ctrl-b"],
+        "other_pane": ["ctrl-w"], "toggle_dual": ["ctrl-x"], "filter": ["/", "ctrl-f"],
         "clear": ["ctrl-l"], "toggle_hidden": ["."], "sort": ["f9"],
         "reverse": ["ctrl-r"], "next_theme": ["ctrl-t"], "pick_theme": ["f12"],
         "mark": ["ins", "space"], "new_file": ["ctrl-n"], "new_dir": ["f7"],
@@ -99,12 +102,13 @@ SPECIAL_KEYS = {
     curses.KEY_IC: "ins", curses.KEY_BACKSPACE: "backspace",
     curses.KEY_ENTER: "enter", curses.KEY_BTAB: "shift-tab",
     curses.KEY_RESIZE: "resize",
+    curses.KEY_MOUSE: "mouse",
 }
 SPECIAL_KEYS.update({curses.KEY_F0 + i: f"f{i}" for i in range(1, 13)})
 CHAR_NAMES = {"\n": "enter", "\r": "enter", " ": "space", "\x1b": "esc",
               "\x7f": "backspace", "\b": "backspace", "\t": "tab",
               ",": "comma", ";": "semicolon"}
-NAMED_KEYS = (set(SPECIAL_KEYS.values()) | set(CHAR_NAMES.values())) - {"resize"}
+NAMED_KEYS = (set(SPECIAL_KEYS.values()) | set(CHAR_NAMES.values())) - {"resize", "mouse"}
 PRETTY = {"pgdn": "PgDn", "pgup": "PgUp", "del": "Del", "ins": "Ins",
           "esc": "Esc", "enter": "Enter", "space": "Space", "tab": "Tab",
           "shift-tab": "Shift-Tab", "backspace": "Backspace", "home": "Home",

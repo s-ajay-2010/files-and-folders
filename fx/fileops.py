@@ -144,17 +144,13 @@ class FileOps:
         hint = f" — press {display_key(paste[0])} to paste" if paste else ""
         self.info(f"{'Copied' if op == 'copy' else 'Cut'} {len(entries)} item(s){hint}")
 
-    def paste_target(self):
-        """Where paste puts files: the other pane in dual mode, else here."""
-        return self.cwd
-
     def do_paste(self):
         if not self.clipboard:
             self.error("Clipboard is empty")
             return
         if self.read_only("paste"):
             return
-        dest = self.paste_target()
+        dest = self.cwd  # the active pane: copy, switch pane, paste
         real = [e.path for e in self.clipboard if not e.in_archive]
         members = [e for e in self.clipboard if e.in_archive]
         if real:

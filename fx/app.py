@@ -44,6 +44,7 @@ def main(argv=None):
         painter = Painter()
         painter.apply(cfg.theme, cfg.themes[cfg.theme])
         ui = UI(scr, painter, caps)
+        ui.set_mouse(cfg.mouse)
         if args.welcome or cfg.first_run or cfg.welcome:
             if not Welcome(ui, cfg).run():
                 return None

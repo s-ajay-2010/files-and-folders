@@ -53,9 +53,11 @@ class Shell:
         ui = self.ui
         ui.bar(0, "", "header")
         x = 0
+        self.tab_spans = []  # (start, end, key) for mouse clicks
         for key, label, action in TABS:
             text = self.tab_label(key, label, action)
             ui.put(0, x, text, ui.style("tab_active" if key == self.active else "tab"))
+            self.tab_spans.append((x, x + len(text), key))
             x += len(text) + 1
         path = self.display_path()
         if self.explorer.filter:
@@ -145,12 +147,25 @@ class Shell:
                 continue
             view = self.view
             view.msg = ""
+            if name == "mouse":
+                self.handle_mouse(raw)
+                continue
             result = view.handle_key(raw, name)
             if result == "leave":
                 self.switch_to("files")
             elif result is False:
                 if self.global_key(name) == "quit" and self.confirm_quit():
                     return
+
+    def handle_mouse(self, m):
+        if m.y == 0:
+            for start, end, key in getattr(self, "tab_spans", []):
+                if start <= m.x < end and m.kind in ("click", "double"):
+                    self.switch_to(key)
+            return
+        handler = getattr(self.view, "handle_mouse", None)
+        if handler and handler(m) == "leave":
+            self.switch_to("files")
 
     def global_key(self, name):
         action = self.cfg.keymap.action(name)

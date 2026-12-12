@@ -103,6 +103,18 @@ class FX:
             self.pump(wait)
         return self
 
+    # SGR (1006) mouse reports, as xterm-256color's terminfo expects; x, y from 0
+    def click(self, x, y, double=False, wait=0.6):
+        seq = f"\x1b[<0;{x + 1};{y + 1}M\x1b[<0;{x + 1};{y + 1}m"
+        os.write(self.fd, (seq * (2 if double else 1)).encode())
+        self.pump(wait)  # clicks arrive after curses' double-click interval
+        return self
+
+    def wheel(self, x, y, down=True, wait=0.35):
+        os.write(self.fd, f"\x1b[<{65 if down else 64};{x + 1};{y + 1}M".encode())
+        self.pump(wait)
+        return self
+
     def type(self, text, wait=0.25):
         os.write(self.fd, text.encode())
         self.pump(wait)

@@ -117,17 +117,79 @@ class Explorer(FileOps, NavOps, View):
         return path
 
     # ---------- drawing ----------
+    def layout(self):
+        """[(pane index, x, width)] for the lists, and the preview's x (or None).
+
+        One pane: list on the left, preview on the right (no preview when the
+        terminal is narrow). Dual mode: two lists side by side, no preview."""
+        _, w = self.ui.size()
+        if len(self.panes) == 2:
+            half = w // 2
+            return [(0, 0, half), (1, half + 1, w - half - 1)], None
+        list_w = w if w < 60 else max(30, w * 45 // 100)
+        return [(0, 0, list_w)], (list_w if list_w < w else None)
+
     def draw(self):
         """Rows 1..h-1; the shell draws the top bar with the path on row 0."""
         h, w = self.ui.size()
         self.poll_jobs()
-        list_w = w if w < 60 else max(30, w * 45 // 100)
         lh = self.list_height()
-        self.pane.draw(0, list_w, lh)
-        if list_w < w:
-            self.draw_preview(list_w, w, lh)
+        lists, preview_x = self.layout()
+        for i, x, width in lists:
+            self.panes[i].draw(x, width, lh, active=(i == self.active or len(self.panes) == 1))
+        if len(lists) == 2:
+            for y in range(1, 1 + lh):
+                self.ui.put(y, lists[1][1] - 1, "│", self.ui.style("border"))
+        if preview_x is not None:
+            self.draw_preview(preview_x, w, lh)
         self.draw_status(h, w)
         self.draw_message()
+
+    # ---------- mouse ----------
+    def handle_mouse(self, m):
+        """Click selects (and focuses that pane), double-click opens, wheel scrolls."""
+        lh = self.list_height()
+        if not 1 <= m.y <= lh:
+            return True
+        lists, _ = self.layout()
+        for i, x, width in lists:
+            if x <= m.x < x + width:
+                self.active = i
+                pane = self.panes[i]
+                if m.kind in ("wheel_up", "wheel_down"):
+                    pane.cursor += -3 if m.kind == "wheel_up" else 3
+                else:
+                    row = pane.top + m.y - 1
+                    if row < len(pane.entries):
+                        pane.cursor = row
+                        if m.kind == "double":
+                            pane.clamp()
+                            self.do_open()
+                pane.clamp()
+                return True
+        return True
+
+    # ---------- dual pane ----------
+    def do_toggle_dual(self):
+        if len(self.panes) == 2:
+            self.panes = [self.pane]
+            self.active = 0
+            self.info("One pane")
+            return
+        other = Pane(self, self.cwd)
+        other.show_hidden = self.show_hidden
+        other.load()
+        self.panes.append(other)
+        keys = self.cfg.keymap.keys_for("other_pane")
+        hint = f" · {display_key(keys[0])} switches between them" if keys else ""
+        self.info(f"Two panes{hint}")
+
+    def do_other_pane(self):
+        if len(self.panes) == 2:
+            self.active = 1 - self.active
+        else:
+            self.do_toggle_dual()
+            self.active = 1
 
     def draw_preview(self, list_w, w, lh):
         ui = self.ui
