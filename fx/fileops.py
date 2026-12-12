@@ -71,7 +71,7 @@ class FileOps:
             self.info(f"Created {name}{suffix}")
         except OSError as e:
             self.error(str(e) if isinstance(e, FileExistsError) and not e.strerror else f"Error: {e.strerror}")
-        self.load(select=name)
+        self.load(fresh=True, select=name)
 
     def do_rename(self):
         if self.read_only("rename"):
@@ -96,7 +96,7 @@ class FileOps:
             self.info(f"Renamed to {name}")
         except OSError as ex:
             self.error(str(ex) if not ex.strerror else f"Error: {ex.strerror}")
-        self.load(select=name)
+        self.load(fresh=True, select=name)
 
     def bulk_rename(self):
         """Edit the marked names in $EDITOR, one per line, then rename them all."""
@@ -123,7 +123,7 @@ class FileOps:
         back = [(new, old) for old, new in pairs]
         self.undo.push(f"rename {len(pairs)} items", lambda: bulkrename.apply(directory, back))
         self.marked.clear()
-        self.load(select=pairs[0][1])
+        self.load(fresh=True, select=pairs[0][1])
         self.info(f"Renamed {len(pairs)} item(s){self.undo_hint()}")
 
     # ---------- clipboard ----------
@@ -182,7 +182,7 @@ class FileOps:
             self.error(f"{msg}; {errors[0]}{hint}")
         else:
             self.info(msg)
-        self.load()
+        self.load(fresh=True)
 
     def do_delete_forever(self):
         if self.read_only("delete"):
@@ -198,7 +198,7 @@ class FileOps:
         self.marked.clear()
         msg = f"Deleted {len(paths) - failed} item(s)"
         self.error(f"{msg}, {failed} failed") if failed else self.info(msg)
-        self.load()
+        self.load(fresh=True)
 
     # ---------- compress ----------
     def do_compress(self):
@@ -262,9 +262,9 @@ class FileOps:
         last = (job.created or [new for _, new in job.moved] or [None])[-1]
         for pane in self.panes:
             if not pane.stack and last and os.path.dirname(last) == pane.cwd:
-                pane.load(select=os.path.basename(last))
+                pane.load(fresh=True, select=os.path.basename(last))
             else:
-                pane.reload_keep()
+                pane.reload_keep(fresh=True)
 
     def jobs_status(self):
         running = self.jobs.running()
@@ -303,4 +303,4 @@ class FileOps:
         except Exception as e:  # restore/rename failures: report them
             self.error(f"Couldn't undo: {getattr(e, 'strerror', None) or e}")
         for pane in self.panes:
-            pane.reload_keep()
+            pane.reload_keep(fresh=True)

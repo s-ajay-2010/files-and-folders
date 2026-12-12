@@ -130,8 +130,12 @@ class Archive:
     # ---------- queries ----------
     def children(self, prefix):
         """Direct children of folder prefix ('' is the top)."""
-        prefix = prefix.strip("/")
-        return [m for name, m in self.index.items() if posixpath.dirname(name) == prefix]
+        kids = self.__dict__.get("_kids")
+        if kids is None:  # built once: big archives would otherwise be scanned per folder
+            kids = self._kids = {}
+            for name, m in self.index.items():
+                kids.setdefault(posixpath.dirname(name), []).append(m)
+        return list(kids.get(prefix.strip("/"), ()))
 
     def files(self):
         return [m for m in self.index.values() if not m.is_dir]
@@ -297,6 +301,7 @@ class MemberEntry:
     def __init__(self, archive, member, cache):
         self.archive, self.member, self.cache = archive, member, cache
         self.name = posixpath.basename(member.name)
+        self.lower = self.name.lower()  # sort/filter key, like fs.Entry
         self.path = f"{archive.path}::{member.name}"  # unique id, not a real path
         self.is_dir = member.is_dir
         self.size, self.mtime, self.mode = member.size, member.mtime or archive.mtime, member.mode

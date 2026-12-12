@@ -56,7 +56,8 @@ class Pane:
         return loc.display + ("/" + loc.prefix if loc.prefix else "")
 
     # ---------- contents ----------
-    def load(self, select=None):
+    def load(self, select=None, fresh=False):
+        """Fill the list. fresh: re-read the folder even if a cached listing is valid."""
         loc = self.loc
         if loc:
             members = [MemberEntry(loc.archive, m, self.view.member_cache)
@@ -64,10 +65,11 @@ class Pane:
             entries = fs.arrange(members, self.show_hidden, self.filter,
                                  SORT_MODES[self.sort_mode], self.sort_reverse)
         else:
-            entries, err = fs.list_entries(self.cwd, self.show_hidden, self.filter,
-                                           SORT_MODES[self.sort_mode], self.sort_reverse)
+            everything, err = self.view.dircache.get(self.cwd, fresh)
             if err:
                 self.view.error(err)
+            entries = fs.arrange(everything, self.show_hidden, self.filter,
+                                 SORT_MODES[self.sort_mode], self.sort_reverse)
             if SORT_MODES[self.sort_mode] == "size":
                 # folders sort by their contents' size once it's known
                 folders = [e for e in entries if e.is_dir]
@@ -75,7 +77,8 @@ class Pane:
                 for e in folders:
                     e.size = self.view.sizer.size(e.path, e.mtime) or 0
                 entries = fs.arrange(entries, True, "", "size", self.sort_reverse)
-            self.view.git.invalidate()
+            if fresh:  # files changed: git marks too (filtering and sorting don't)
+                self.view.git.invalidate()
         self.entries = entries
         self.marked &= {e.path for e in entries}
         target = select or self.remember.get(self.location_key())
@@ -87,9 +90,9 @@ class Pane:
                     break
         self.clamp()
 
-    def reload_keep(self):
+    def reload_keep(self, fresh=False):
         cur = self.current()
-        self.load(select=cur.name if cur else None)
+        self.load(select=cur.name if cur else None, fresh=fresh)
 
     def current(self):
         return self.entries[self.cursor] if 0 <= self.cursor < len(self.entries) else None

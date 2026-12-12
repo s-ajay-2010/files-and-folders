@@ -48,6 +48,7 @@ class Explorer(FileOps, NavOps, View):
         self.preview = PreviewCache()
         self.images = ImageLoader()
         self.member_cache = MemberCache()
+        self.dircache = fs.DirCache()
         self.git = GitTracker()
         self.sizer = DirSizer()
         self.sizes_seen = 0
@@ -132,7 +133,8 @@ class Explorer(FileOps, NavOps, View):
             self.ui.scr.refresh()
             curses.curs_set(0)
         self.ui.invalidate_graphics()
-        self.reload_keep()
+        for pane in self.panes:  # the program may have changed files in place
+            pane.reload_keep(fresh=True)
 
     def edit(self, path):
         editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"

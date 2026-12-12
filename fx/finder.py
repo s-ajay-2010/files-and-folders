@@ -12,6 +12,9 @@ import time
 from . import search
 
 DEBOUNCE = 0.25
+BIG_INDEX = 50_000      # above this, ranking takes tens of ms: wait for a pause in typing
+TYPING_PAUSE = 0.08
+INDEXING_RERANK = 0.3   # while still indexing, re-rank at most this often
 
 
 class Finder:
@@ -28,6 +31,7 @@ class Finder:
         self.matched = None        # name mode: paths that matched self.ranked_for
         self.ranked_for = None
         self.ranked_count = -1
+        self.ranked_at = 0.0
         self.hits = []             # grep mode: [GrepHit]
         self.grep_how = ""
         self.grep_for = None
@@ -38,11 +42,16 @@ class Finder:
     def refresh(self):
         if self.mode == "name":
             count = len(self.index.paths)
-            if self.query != self.ranked_for or count != self.ranked_count:
-                narrow = (self.matched if self.ranked_for and self.query.startswith(self.ranked_for)
-                          and count == self.ranked_count else None)
-                self.results, self.matched = search.rank(self.query, self.index.paths, narrow)
-                self.ranked_for, self.ranked_count = self.query, count
+            now = time.monotonic()
+            if self.query != self.ranked_for:
+                if count > BIG_INDEX and now - self.typed_at < TYPING_PAUSE:
+                    return  # keep typing smooth; rank once the user pauses
+            elif count == self.ranked_count or (not self.index.done and now - self.ranked_at < INDEXING_RERANK):
+                return  # nothing new, or new paths still arriving: not yet
+            narrow = (self.matched if self.ranked_for and self.query.startswith(self.ranked_for)
+                      and count == self.ranked_count else None)
+            self.results, self.matched = search.rank(self.query, self.index.paths, narrow)
+            self.ranked_for, self.ranked_count, self.ranked_at = self.query, count, now
         elif (self.query != self.grep_for and time.monotonic() - self.typed_at > DEBOUNCE
               and not (self.grep_thread and self.grep_thread.is_alive())):
             query = self.query
@@ -58,7 +67,8 @@ class Finder:
     @property
     def busy(self):
         if self.mode == "name":
-            return not self.index.done
+            return (not self.index.done or self.query != self.ranked_for
+                    or len(self.index.paths) != self.ranked_count)
         return (self.grep_thread is not None and self.grep_thread.is_alive()) or self.query != self.grep_for
 
     def items(self):

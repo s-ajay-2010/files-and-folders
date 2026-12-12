@@ -3,6 +3,7 @@
 import os
 import shutil
 import stat
+from operator import attrgetter
 
 SORT_MODES = ["name", "size", "modified"]
 
@@ -16,28 +17,42 @@ def human_size(n):
 
 
 class Entry:
-    __slots__ = ("name", "path", "is_dir", "is_link", "size", "mtime", "mode", "broken")
+    __slots__ = ("name", "path", "is_dir", "is_link", "size", "mtime", "mode", "broken", "lower")
 
     def __init__(self, directory, name):
-        self.name = name
-        self.path = os.path.join(directory, name)
-        self.is_link = os.path.islink(self.path)
-        self.broken = False
+        path = os.path.join(directory, name)
         try:
-            st = os.stat(self.path)
+            lst = os.lstat(path)
         except OSError:
+            lst = None
+        self._fill(name, path, lst)
+
+    @classmethod
+    def from_dirent(cls, de):
+        """From an os.scandir() entry: its lstat is usually free (cached)."""
+        e = cls.__new__(cls)
+        try:
+            lst = de.stat(follow_symlinks=False)
+        except OSError:
+            lst = None
+        e._fill(de.name, de.path, lst)
+        return e
+
+    def _fill(self, name, path, lst):
+        self.name, self.path, self.lower = name, path, name.lower()
+        self.is_link = lst is not None and stat.S_ISLNK(lst.st_mode)
+        self.broken = lst is None
+        st = lst
+        if self.is_link:  # only links need a second look, at what they point to
             try:
-                st = os.lstat(self.path)
+                st = os.stat(path)
             except OSError:
-                st = None
-            self.broken = True
+                self.broken = True
         if st is None:
             self.is_dir, self.size, self.mtime, self.mode = False, 0, 0, 0
         else:
             self.is_dir = stat.S_ISDIR(st.st_mode) and not self.broken
-            self.size = st.st_size
-            self.mtime = st.st_mtime
-            self.mode = st.st_mode
+            self.size, self.mtime, self.mode = st.st_size, st.st_mtime, st.st_mode
 
     in_archive = False
 
@@ -49,37 +64,72 @@ class Entry:
         return self.path
 
 
+def read_dir(directory):
+    """Every entry in directory (hidden ones too). Returns (entries, error or None)."""
+    try:
+        with os.scandir(directory) as it:
+            return [Entry.from_dirent(de) for de in it], None
+    except OSError as e:
+        return [], f"Cannot read {directory}: {e.strerror}"
+
+
+class DirCache:
+    """Recently read folders, so filtering, sorting and coming back are instant.
+
+    A cached listing is used while the folder's own mtime (nanoseconds) is
+    unchanged, so files added, removed or renamed always show up. A file's
+    size can change without its folder changing, so listings also expire
+    after max_age seconds."""
+
+    def __init__(self, capacity=16, max_age=10.0):
+        self.capacity, self.max_age = capacity, max_age
+        self.entries = {}  # path -> (mtime_ns, time read, entries)
+
+    def get(self, directory, fresh=False):
+        import time
+        try:
+            mtime = os.stat(directory).st_mtime_ns
+        except OSError as e:
+            return [], f"Cannot read {directory}: {e.strerror}"
+        hit = self.entries.get(directory)
+        now = time.monotonic()
+        if not fresh and hit and hit[0] == mtime and now - hit[1] < self.max_age:
+            return hit[2], None
+        entries, error = read_dir(directory)
+        if error is None:
+            self.entries.pop(directory, None)
+            self.entries[directory] = (mtime, now, entries)
+            while len(self.entries) > self.capacity:
+                self.entries.pop(next(iter(self.entries)))
+        return entries, error
+
+    def forget(self, directory=None):
+        if directory is None:
+            self.entries.clear()
+        else:
+            self.entries.pop(directory, None)
+
+
 def list_entries(directory, show_hidden=False, name_filter="", sort_mode="name", reverse=False):
     """Returns (entries, error message or None). Directories come first."""
-    error = None
-    try:
-        names = os.listdir(directory)
-    except OSError as e:
-        names, error = [], f"Cannot read {directory}: {e.strerror}"
-    if not show_hidden:
-        names = [n for n in names if not n.startswith(".")]
-    if name_filter:
-        f = name_filter.lower()
-        names = [n for n in names if f in n.lower()]
-    return arrange([Entry(directory, n) for n in names], True, "", sort_mode, reverse), error
+    entries, error = read_dir(directory)
+    return arrange(entries, show_hidden, name_filter, sort_mode, reverse), error
+
+
+_BY = {"name": attrgetter("lower"), "size": attrgetter("size", "lower"),
+       "modified": attrgetter("mtime", "lower")}
 
 
 def arrange(entries, show_hidden=False, name_filter="", sort_mode="name", reverse=False):
-    """Filter and sort entries (anything with name/size/mtime/is_dir); folders first."""
+    """Filter and sort entries (anything with name, lower, size, mtime, is_dir);
+    folders first. Written for speed: 20,000 entries take a few milliseconds."""
     if not show_hidden:
-        entries = [e for e in entries if not e.name.startswith(".")]
+        entries = [e for e in entries if e.name[:1] != "."]
     if name_filter:
         f = name_filter.lower()
-        entries = [e for e in entries if f in e.name.lower()]
-    if sort_mode == "size":
-        key = lambda e: (e.size, e.name.lower())
-    elif sort_mode == "modified":
-        key = lambda e: (e.mtime, e.name.lower())
-    else:
-        key = lambda e: e.name.lower()
-    entries = sorted(entries, key=key, reverse=reverse)
-    entries.sort(key=lambda e: not e.is_dir)
-    return entries
+        entries = [e for e in entries if f in e.lower]
+    entries = sorted(entries, key=_BY.get(sort_mode, _BY["name"]), reverse=reverse)
+    return [e for e in entries if e.is_dir] + [e for e in entries if not e.is_dir]
 
 
 def check_name(name):

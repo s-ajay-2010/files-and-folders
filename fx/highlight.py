@@ -76,15 +76,33 @@ def _role(ttype):
     return "text"
 
 
+_LEXERS = {}  # extension (or whole name, e.g. Makefile) -> lexer or None
+_LEXER_LOCK = __import__("threading").Lock()
+
+
+def _lexer_for(filename):
+    """Pygments' lookup scans every lexer's patterns (~65 ms), so do it once per type."""
+    base = os.path.basename(filename)
+    ext = os.path.splitext(base)[1].lower()
+    key = ext or base
+    with _LEXER_LOCK:
+        if key not in _LEXERS:
+            from pygments.lexers import get_lexer_for_filename
+            from pygments.util import ClassNotFound
+            try:
+                _LEXERS[key] = get_lexer_for_filename(base, stripnl=False, ensurenl=False)
+            except ClassNotFound:
+                _LEXERS[key] = None
+        return _LEXERS[key]
+
+
 def _pygments(text, filename, height):
     try:
-        from pygments.lexers import get_lexer_for_filename
-        from pygments.util import ClassNotFound
+        import pygments  # noqa: F401
     except ImportError:
         return None
-    try:
-        lexer = get_lexer_for_filename(filename, stripnl=False, ensurenl=False)
-    except ClassNotFound:
+    lexer = _lexer_for(filename)
+    if lexer is None:
         return None
     # only lex what will be shown (plus a little, so multi-line strings start right)
     head = "\n".join(text.split("\n")[:height + 50])
