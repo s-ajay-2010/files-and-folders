@@ -18,6 +18,7 @@ import posixpath
 from . import fs, graphics, media, pdf, pdfview, player
 from .archives import ArchiveError, MemberCache, is_archive, open_archive
 from .fileops import FileOps
+from .navops import NavOps
 from .fs import SORT_MODES, human_size
 from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
@@ -34,12 +35,13 @@ _PANE_FORWARD = _PANE_SETTABLE | {
     "leave_archive", "location_key", "location_display"}
 
 
-class Explorer(FileOps, View):
+class Explorer(FileOps, NavOps, View):
     title = "Files"
 
     def __init__(self, ui, cfg, start):
         super().__init__(ui, cfg)
         self.init_fileops()
+        self.init_navops()
         self.preview = PreviewCache()
         self.images = ImageLoader()
         self.member_cache = MemberCache()
@@ -49,6 +51,7 @@ class Explorer(FileOps, View):
             more = f" (+{len(cfg.warnings) - 1} more)" if len(cfg.warnings) > 1 else ""
             self.error(cfg.warnings[0] + more)
         self.pane.load()
+        self.visited(self.pane.cwd)
 
     # ---------- panes ----------
     @property
@@ -69,9 +72,6 @@ class Explorer(FileOps, View):
 
     # hooks the panes call; later features (recent folders, folder sizes,
     # git status) fill these in
-    def visited(self, path):
-        pass
-
     def size_label(self, entry):
         return "" if entry.is_dir else human_size(entry.size)
 
@@ -271,6 +271,7 @@ class Explorer(FileOps, View):
         ui = self.ui
         while True:
             pic = pics[index]
+            busy = self.images.busy  # before drawing (see Shell.run)
             ui.begin_frame()
             ui.scr.erase()
             h, w = ui.size()
@@ -278,7 +279,8 @@ class Explorer(FileOps, View):
             self.draw_picture(pic, 2, 0, w, h - 3, center=True)
             ui.bar(h - 1, " ←/→ previous / next picture    any other key: back", "status")
             ui.present()
-            _, name = ui.read_key(150 if self.images.busy else None)
+            busy = busy or self.images.busy
+            _, name = ui.read_key(150 if busy else None)
             if name in (None, "resize"):
                 continue
             own = self.cfg.keymap.action(name)

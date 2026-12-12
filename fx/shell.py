@@ -132,10 +132,12 @@ class Shell:
     # ---------- loop ----------
     def run(self):
         while True:
+            # busy before OR after drawing: drawing can start work (a preview),
+            # and work can finish while we draw; either way, come round again
+            busy = self.explorer.images.busy or self.explorer.jobs.busy
             self.draw()
+            busy = busy or self.explorer.images.busy or self.explorer.jobs.busy
             try:
-                # poll while a picture decodes, so it appears as soon as it's ready
-                busy = self.explorer.images.busy or self.explorer.jobs.busy
                 raw, name = self.ui.read_key(150 if busy else None)
             except KeyboardInterrupt:
                 return

@@ -84,6 +84,7 @@ def view(explorer, entry):
     page, scroll = 1, 0
     mode = "page" if prefers_pages(explorer) else "text"
     while True:
+        busy = explorer.images.busy  # before drawing (see Shell.run)
         ui.begin_frame()
         ui.scr.erase()
         h, w = ui.size()
@@ -97,7 +98,8 @@ def view(explorer, entry):
                + "   any other key: back"
         ui.bar(h - 1, hint, "status")
         ui.present()
-        _, name = ui.read_key(150 if explorer.images.busy else None)
+        busy = busy or explorer.images.busy
+        _, name = ui.read_key(150 if busy else None)
         if name in (None, "resize"):
             continue
         own = explorer.cfg.keymap.action(name)
