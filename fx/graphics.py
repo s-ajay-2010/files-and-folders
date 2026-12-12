@@ -39,6 +39,8 @@ def build(path, mode, cols, rows, cell_px, ncolors=256, budget=232):
     target = Target(cols * cw, rows * ch, enlarge="integer")
     rgb, w, h, orig, fmt, backend = decode(path, target)
     size = (-(-w // cw), -(-h // ch))  # cells covered, rounded up
+    if mode == "iterm":
+        return ImageResult(payload=InlineImage(png_encode(rgb, w, h)), size=size, info=_info(orig, fmt, backend))
     if mode == "kitty":
         payload = KittyImage(w, h, base64.standard_b64encode(zlib.compress(rgb, 6)))
     else:
@@ -179,6 +181,34 @@ def sixel_encode(rgb, w, h):
 
 
 # ---------------------------------------------------------------------------
+# inline images (iTerm2's protocol; VS Code, iTerm2, WezTerm)
+# ---------------------------------------------------------------------------
+
+def png_encode(rgb, w, h):
+    """A PNG from flat RGB bytes, standard library only."""
+    import struct
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    stride = w * 3
+    raw = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride] for y in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def inline_image(data, cols, rows):
+    """OSC 1337 File=…: a PNG or JPEG the terminal decodes itself, fitted into
+    cols x rows cells at the cursor."""
+    return (b"\x1b]1337;File=inline=1;size=%d;width=%d;height=%d;preserveAspectRatio=1:"
+            % (len(data), cols, rows) + base64.standard_b64encode(data) + b"\x07")
+
+
+class InlineImage:
+    def __init__(self, png):
+        self.png = png
+
+
+# ---------------------------------------------------------------------------
 # kitty
 # ---------------------------------------------------------------------------
 
@@ -295,6 +325,8 @@ class Overlay:
                             for i, line in enumerate(self.payload))
         if self.mode == "sixel":
             return goto + self.payload
+        if self.mode == "iterm":
+            return goto + inline_image(self.payload.png, self.cols, self.rows)
         # kitty: send the picture once, then just place it
         out = b""
         image_id = kitty_ids.get(self.key)

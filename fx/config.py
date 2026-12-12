@@ -11,6 +11,7 @@ import re
 from . import ini
 from .keys import ACTIONS, ACTION_NAMES, NAMED_KEYS, PRESETS, Keymap, normalize_key
 from .fishenv import ShellEnv, fish_theme
+from .termcaps import RENDERERS
 from .themes import BUILTIN_THEMES, CAELESTIA_THEME, ROLES, parse_style
 
 KEYMAP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,40}")
@@ -60,7 +61,7 @@ class Config:
             self.warnings.append("config: pdf_preview must be auto, page or text")
             self.pdf_preview = "auto"
         self.image_renderer = opts.get("image_renderer", "auto").strip()
-        if self.image_renderer not in ("auto", "kitty", "sixel", "truecolor", "256"):
+        if self.image_renderer not in RENDERERS:
             self.warnings.append(f"config: unknown image_renderer '{self.image_renderer}'")
             self.image_renderer = "auto"
 
@@ -280,7 +281,7 @@ def default_config_text():
            "hover_selects = no",
            "; tell zoxide about folders you visit in fx (Z jumps with zoxide)",
            "zoxide = yes",
-           "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
+           "; how pictures are drawn: auto, kitty, iterm (inline images), sixel, truecolor or 256",
            "image_renderer = auto",
            "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),",
            ";   page (always a picture of page 1, needs poppler) or text",

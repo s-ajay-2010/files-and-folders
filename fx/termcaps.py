@@ -15,10 +15,11 @@ import struct
 import termios
 import time
 
-RENDERERS = ["auto", "kitty", "sixel", "truecolor", "256"]
+RENDERERS = ["auto", "kitty", "iterm", "sixel", "truecolor", "256"]
 RENDERER_LABELS = {
     "auto": "Automatic",
     "kitty": "kitty graphics (full resolution)",
+    "iterm": "inline images (full resolution: VS Code, iTerm2, WezTerm)",
     "sixel": "sixel (full resolution)",
     "truecolor": "true-colour blocks",
     "256": "256-colour blocks",
@@ -28,6 +29,7 @@ RENDERER_LABELS = {
 class TermCaps:
     def __init__(self):
         self.kitty = False
+        self.iterm = False   # iTerm2 inline images (OSC 1337 File=…): PNG/JPEG sent as-is
         self.sixel = False
         self.truecolor = False
         self.cell_px = None  # (width, height) of one character cell in pixels
@@ -37,6 +39,8 @@ class TermCaps:
     def best(self):
         if self.kitty:
             return "kitty"
+        if self.iterm:
+            return "iterm"
         if self.sixel:
             return "sixel"
         if self.truecolor:
@@ -44,7 +48,7 @@ class TermCaps:
         return "256"
 
     def summary(self):
-        found = [n for n, ok in (("kitty", self.kitty), ("sixel", self.sixel),
+        found = [n for n, ok in (("kitty", self.kitty), ("inline images", self.iterm), ("sixel", self.sixel),
                                  ("24-bit colour", self.truecolor)) if ok]
         cell = f", cell {self.cell_px[0]}×{self.cell_px[1]}px" if self.cell_px else ""
         return (", ".join(found) or "basic colours only") + cell
@@ -85,6 +89,11 @@ def detect(timeout=0.5):
     m = re.search(rb"\x1b\[\?([\d;]*)c", reply)
     if m and "4" in m.group(1).decode().split(";"):
         caps.sixel = True
+    # Inline images (iTerm2's protocol). VS Code's terminal supports them exactly
+    # when its image support is on, which is also when it reports sixel above.
+    program = env.get("TERM_PROGRAM", "")
+    caps.iterm = (program in ("iTerm.app", "WezTerm") or env.get("LC_TERMINAL") == "iTerm2"
+                  or (program == "vscode" and caps.sixel))
     m = re.search(rb"\x1b\[6;(\d+);(\d+)t", reply)
     if m and int(m.group(1)) and int(m.group(2)):
         caps.cell_px = (int(m.group(2)), int(m.group(1)))

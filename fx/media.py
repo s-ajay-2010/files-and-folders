@@ -197,7 +197,10 @@ class FrameReader:
     frames holds (timestamp in seconds, bytes); it is kept short so memory
     stays small and seeking is quick."""
 
-    def __init__(self, path, start, width, height, fps, max_queue=6):
+    def __init__(self, path, start, width, height, fps, max_queue=6, fmt="rgb"):
+        """fmt: 'rgb' raw pixels (for fx to encode) or 'jpeg' (ffmpeg encodes;
+        for terminals that take images, which then decode them natively)."""
+        self.fmt = fmt
         self.width, self.height, self.fps = width, height, fps
         self.frame_bytes = width * height * 3
         self.start = start
@@ -209,31 +212,56 @@ class FrameReader:
         vf = f"fps={fps:g},scale={width}:{height}:flags=area"
         self.proc = subprocess.Popen(
             ["ffmpeg", "-v", "quiet", "-nostdin", "-ss", f"{start:.3f}", "-i", path, "-map", "0:v:0",
-             "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+             "-vf", vf] + (["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"] if fmt == "jpeg"
+                           else ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]),
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
             start_new_session=True)
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
 
-    def _read(self):
-        index = 0
-        stream = self.proc.stdout
+    def _raw_frames(self, stream):
         while not self.stopped:
             chunks, need = [], self.frame_bytes
             while need:
                 chunk = stream.read(need)
                 if not chunk:
-                    break
+                    return  # end of video
                 chunks.append(chunk)
                 need -= len(chunk)
-            if need:
-                break  # end of video
+            yield b"".join(chunks)
+
+    def _jpeg_frames(self, stream):
+        """Split ffmpeg's MJPEG stream at the JPEG start/end markers (inside a
+        JPEG, 0xFF bytes are escaped, so FF D9 only appears at the end)."""
+        buf = b""
+        while not self.stopped:
+            chunk = stream.read1(1 << 16) if hasattr(stream, "read1") else stream.read(1 << 16)
+            if not chunk:
+                return
+            buf += chunk
+            while True:
+                start = buf.find(b"\xff\xd8")
+                end = buf.find(b"\xff\xd9", start + 2) if start >= 0 else -1
+                if end < 0:
+                    if start > 0:
+                        buf = buf[start:]
+                    break
+                yield buf[start:end + 2]
+                buf = buf[end + 2:]
+
+    def _read(self):
+        index = 0
+        stream = self.proc.stdout
+        frames = self._jpeg_frames(stream) if self.fmt == "jpeg" else self._raw_frames(stream)
+        for data in frames:
+            if self.stopped:
+                break
             with self.cond:
                 while len(self.frames) >= self.max_queue and not self.stopped:
                     self.cond.wait(0.2)
                 if self.stopped:
                     break
-                self.frames.append((self.start + index / self.fps, b"".join(chunks)))
+                self.frames.append((self.start + index / self.fps, data))
                 self.cond.notify_all()
             index += 1
         with self.cond:

@@ -57,7 +57,9 @@ class Player:
         self.pos = t
         self.ended = False
         if self.video:
-            self.reader = media.FrameReader(self.path, t, *self.frame_size(), self.fps())
+            self.reader = media.FrameReader(self.path, t, *self.frame_size(), self.fps(),
+                                            fmt="jpeg" if self.mode() == "iterm" else "rgb")
+        self.last_rows = {}  # text mode: rows already on screen, to send only changes
         if self.info.has_audio and not self.muted and not self.paused:
             if not self.audio.play(self.path, t, self.volume):
                 self.message = "install ffplay (part of FFmpeg) for sound"
@@ -73,6 +75,8 @@ class Player:
     def mode(self):
         if self.explorer.picture_mode() == "kitty":
             return "kitty"
+        if self.explorer.picture_mode() == "iterm":
+            return "iterm"  # JPEG frames from ffmpeg, decoded by the terminal
         caps = self.ui.caps
         if caps.truecolor or self.explorer.picture_mode() in ("truecolor", "sixel"):
             return "truecolor"
@@ -89,6 +93,9 @@ class Player:
         vw, vh = self.info.width or 16, self.info.height or 9
         if self.mode() == "kitty":
             tw, th = Target(min(cols * cw, 800), min(rows * ch, 450)).size(vw, vh)
+        elif self.mode() == "iterm":
+            tw, th = Target(min(cols * cw, 960), min(rows * ch, 540)).size(vw, vh)  # plenty for a terminal pane
+            tw, th = tw - tw % 2, th - th % 2  # MJPEG wants even sizes
         else:
             tw, th = Target(cols, rows * 2, px_aspect=(ch / cw) / 2).size(vw, vh)
             th -= th % 2  # half blocks need pairs of rows
@@ -102,6 +109,7 @@ class Player:
     def draw_chrome(self):
         ui = self.ui
         ui.scr.erase()
+        self.last_rows = {}  # the screen is being cleared: the next frame must be sent whole
         h, w = ui.size()
         title = self.info.tags.get("title") or self.entry.name
         artist = self.info.tags.get("artist")
@@ -132,7 +140,17 @@ class Player:
     def show_frame(self, t, rgb):
         y, x, cols, rows = self.area()
         tw, th = self.reader.width, self.reader.height
-        if self.mode() == "kitty":
+        if self.mode() == "iterm":
+            # the terminal scales the JPEG itself: ask for the largest box with the
+            # video's shape that fits (cells are about twice as tall as wide)
+            cw, ch = self.ui.caps.cell_px or (8, 16)
+            used_cols = cols
+            used_rows = max(1, round(cols * cw * th / tw / ch))
+            if used_rows > rows:
+                used_rows, used_cols = rows, max(1, round(rows * ch * tw / th / cw))
+            goto = b"\x1b[%d;%dH" % (y + 1 + max(0, (rows - used_rows) // 2), x + 1 + max(0, (cols - used_cols) // 2))
+            self.ui.write_raw(goto + graphics.inline_image(rgb, used_cols, used_rows))
+        elif self.mode() == "kitty":
             cw, ch = self.ui.caps.cell_px or (8, 16)
             used_cols, used_rows = -(-tw // cw), -(-th // ch)
             goto = b"\x1b[%d;%dH" % (y + 1 + max(0, (rows - used_rows) // 2), x + 1 + max(0, (cols - used_cols) // 2))
@@ -148,8 +166,14 @@ class Player:
             lines = graphics.halfblock_lines(rgb, tw, th, truecolor=self.mode() == "truecolor")
             top = y + max(0, (rows - len(lines)) // 2)
             left = x + max(0, (cols - tw) // 2)
-            self.ui.write_raw(b"".join(b"\x1b[%d;%dH" % (top + 1 + i, left + 1) + line
-                                       for i, line in enumerate(lines)))
+            # only rows that changed since the last frame: in still parts of a
+            # video this saves the terminal most of its work
+            last = self.last_rows
+            out = [b"\x1b[%d;%dH" % (top + 1 + i, left + 1) + line
+                   for i, line in enumerate(lines) if last.get(i) != line]
+            self.last_rows = dict(enumerate(lines))
+            if out:
+                self.ui.write_raw(b"".join(out))
         self.pos = t
 
     # ---------- loop ----------

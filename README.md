@@ -194,6 +194,7 @@ fx picks the best way your terminal can draw pictures:
 | Renderer | Terminals | Quality |
 |---|---|---|
 | **kitty graphics** | kitty, Ghostty, WezTerm, Konsole | real pixels, full colour |
+| **inline images** (iTerm2's protocol) | VS Code with `terminal.integrated.enableImages`, iTerm2, WezTerm | real pixels: PNG pictures and JPEG video frames that the terminal decodes itself |
 | **sixel** | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm, VS Code with `terminal.integrated.enableImages` | real pixels, 255 colours chosen per picture (with dithering when Pillow is installed) |
 | **true-colour blocks** | most modern terminals: VS Code, Alacritty, GNOME Terminal, … | quadrant characters (`▘▝▖▗▚▞▛…`): 2×2 pixels per cell in 24-bit colour |
 | **256-colour blocks** | anything else with colour | half blocks (`▀`): 1×2 pixels per cell, about 240 colour combinations at once |
@@ -201,6 +202,15 @@ fx picks the best way your terminal can draw pictures:
 At startup fx asks the terminal what it supports: a kitty graphics query, its cell size in pixels, and its device attributes (a `4` means sixel). It also checks `COLORTERM` for 24-bit colour. Inside tmux or screen, the pixel renderers are skipped. To see what fx found, or to choose a renderer yourself, go to **Settings → Picture renderer**, or set `image_renderer = auto | kitty | sixel | truecolor | 256` in `[options]`.
 
 Pixel renderers draw pictures at their real size. Small pictures are enlarged smoothly up to 2×, then only in whole steps, so pixel art stays crisp. The block renderers sharpen pictures slightly after shrinking.
+
+**VS Code's terminal:** for sharp pictures and smooth video, set these in VS Code's settings:
+
+```json
+"terminal.integrated.gpuAcceleration": "on",
+"terminal.integrated.enableImages": true
+```
+
+With images enabled, fx sends pictures as PNG and video as JPEG frames, which VS Code decodes itself. Without that setting fx has to draw with coloured character cells (pixelated), and with GPU acceleration off VS Code redraws those slowly (a few frames a second). In text mode fx only re-sends the rows of a video frame that changed.
 
 ### Decoders
 

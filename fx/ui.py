@@ -87,7 +87,7 @@ class UI:
         lines on the next refresh so no stale pixels are left behind."""
         h, _ = self.size()
         for _, (y, _, _, rows), mode in shown:
-            if mode in ("truecolor", "sixel"):
+            if mode in ("truecolor", "sixel", "iterm"):
                 try:
                     self.scr.redrawln(y, max(0, min(rows, h - y)))
                 except curses.error:

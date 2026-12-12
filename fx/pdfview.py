@@ -21,7 +21,7 @@ def prefers_pages(explorer):
     setting = explorer.cfg.pdf_preview
     if setting == "text" or not page_mode_possible(explorer):
         return False
-    return setting == "page" or explorer.picture_mode() in ("kitty", "sixel")
+    return setting == "page" or explorer.picture_mode() in ("kitty", "iterm", "sixel")
 
 
 def _info_line(info, page):
