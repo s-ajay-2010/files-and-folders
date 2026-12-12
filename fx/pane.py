@@ -207,8 +207,9 @@ class Pane:
             return "link"
         return "exec" if e.is_exec else "text"
 
-    def draw(self, x0, width, lh, active=True):
-        """The list in columns x0..x0+width-1, rows 1..lh."""
+    def draw(self, x0, width, lh, active=True, index=0):
+        """The list in columns x0..x0+width-1, rows 1..lh. index: which pane
+        this is (for the hover effect)."""
         ui = self.view.ui
         self.clamp()
         if not self.entries:
@@ -226,14 +227,20 @@ class Pane:
                 name = name[:max(1, avail - 1)] + "…"
             attr = self.view.entry_attr(e, self.entry_role(e))
             badge = self.view.badge(e)
+            hover = self.view.hover_frame(index, 1 + row)  # (bar glyph, fully hovered) or None
             if i == self.cursor:
                 line = f"{mark} {name.ljust(avail)} {size}"
                 # the inactive pane in dual mode only underlines its cursor row
                 cursor = ui.painter.cursor(attr) if active else attr | curses.A_UNDERLINE
                 ui.put(1 + row, x0, line.ljust(width - 1), cursor, maxw=width - 1)
+            elif hover and hover[1]:
+                over = ui.painter.hover_attr(self.entry_role(e) if e.path not in self.marked else "marked")
+                ui.put(1 + row, x0, f"{mark} {name.ljust(avail)} {size}".ljust(width - 1), over, maxw=width - 1)
             else:
                 ui.put(1 + row, x0, f"{mark} {name}", attr, maxw=width - 1)
                 ui.put(1 + row, x0 + width - 1 - len(size), size, ui.style("dim"))
             if badge:  # one character after the mark column, e.g. git status
                 text, role = badge
                 ui.put(1 + row, x0 + 1, text[:1], ui.style(role))
+            if hover and mark == " ":  # the animated bar, in the mark column
+                ui.put(1 + row, x0, hover[0], ui.style("hover_accent") | curses.A_BOLD)

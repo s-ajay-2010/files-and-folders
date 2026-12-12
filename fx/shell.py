@@ -76,6 +76,8 @@ class Shell:
 
     # ---------- tabs ----------
     def switch_to(self, key):
+        if key != "files":
+            self.explorer.set_hover(None)
         if key != self.active:
             self.active = key
             self.view.on_show()
@@ -142,11 +144,14 @@ class Shell:
             busy = busy or self.explorer.busy or self.explorer.progress() != before
             # while idle, wake once a second to notice caelestia scheme changes
             timeout = 150 if busy else (1000 if self.watcher else None)
+            if self.active == "files" and self.explorer.animating:
+                timeout = 30  # next hover animation frame
             try:
-                raw, name = self.ui.read_key(timeout)
+                raw, name = self.ui.read_key(timeout, motion=self.active == "files")
             except KeyboardInterrupt:
                 return
             self.check_scheme()
+            self.explorer.tick()
             if name in ("resize", None):
                 continue
             view = self.view
@@ -162,6 +167,10 @@ class Shell:
                     return
 
     def handle_mouse(self, m):
+        if m.kind == "move":
+            if self.active == "files":
+                self.explorer.handle_mouse(m)
+            return
         if m.y == 0:
             for start, end, key in getattr(self, "tab_spans", []):
                 if start <= m.x < end and m.kind in ("click", "double"):

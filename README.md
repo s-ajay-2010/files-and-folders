@@ -108,6 +108,10 @@ Mouse:
 - rows in Help and Settings act on a double-click, or on a click on the selected row
 - popup lists pick on click and close when you click outside them
 
+**Hover:** moving the mouse over the file list highlights the row under it, and an accent bar grows in at its left edge over about 0.1 s. When the mouse moves on, that row's bar shrinks back out. The colours come from the theme's `hover` and `hover_accent` roles, which you can change in the Settings colour editor. Hovering doesn't move the selection unless you turn on Settings → *Mouse hover selects the file* (`hover_selects = yes`); then resting on a row for 0.15 s selects it.
+
+fx asks the terminal to report mouse movement only while it has the screen. It stops while your editor or a shell runs, and when fx exits.
+
 Turn the mouse off in Settings (`mouse = no`) to let the terminal select text again.
 
 ## Reading files: scrolling, rendered and raw

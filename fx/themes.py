@@ -35,6 +35,8 @@ ROLES = {
     "git_modified": "Git: modified",
     "git_new": "Git: new / untracked",
     "git_ignored": "Git: ignored",
+    "hover": "Row under the mouse",
+    "hover_accent": "Hover bar (animated)",
 }
 
 BUILTIN_THEMES = {
@@ -46,6 +48,7 @@ BUILTIN_THEMES = {
         "dim": "bright-black", "border": "bright-black", "message": "default",
         "error": "bold red",
         "syn_keyword": "bold magenta", "syn_string": "green", "syn_comment": "bright-black", "syn_number": "cyan", "syn_func": "blue", "syn_type": "yellow", "git_modified": "yellow", "git_new": "green", "git_ignored": "bright-black",
+        "hover": "bold", "hover_accent": "cyan",
     },
     "gruvbox": {
         "tab": "235 on 214", "tab_active": "bold 223 on 237",
@@ -54,6 +57,7 @@ BUILTIN_THEMES = {
         "marked": "bold 214", "cursor": "bold 235 on 108", "dim": "245",
         "border": "239", "message": "223", "error": "bold 167",
         "syn_keyword": "bold 167", "syn_string": "142", "syn_comment": "245", "syn_number": "175", "syn_func": "108", "syn_type": "214", "git_modified": "214", "git_new": "142", "git_ignored": "245",
+        "hover": "on 237", "hover_accent": "214",
     },
     "nord": {
         "tab": "236 on 110", "tab_active": "bold 253 on 238",
@@ -62,6 +66,7 @@ BUILTIN_THEMES = {
         "marked": "bold 222", "cursor": "236 on 109", "dim": "244",
         "border": "240", "message": "253", "error": "bold 174",
         "syn_keyword": "bold 110", "syn_string": "150", "syn_comment": "244", "syn_number": "139", "syn_func": "109", "syn_type": "222", "git_modified": "222", "git_new": "150", "git_ignored": "244",
+        "hover": "on 238", "hover_accent": "110",
     },
     "dracula": {
         "tab": "236 on 141", "tab_active": "bold 253 on 236",
@@ -70,6 +75,7 @@ BUILTIN_THEMES = {
         "marked": "bold 228", "cursor": "bold 236 on 212", "dim": "61",
         "border": "61", "message": "253", "error": "bold 203",
         "syn_keyword": "bold 212", "syn_string": "228", "syn_comment": "61", "syn_number": "141", "syn_func": "84", "syn_type": "117", "git_modified": "228", "git_new": "84", "git_ignored": "61",
+        "hover": "on 238", "hover_accent": "212",
     },
     "solarized": {
         "tab": "230 on 33", "tab_active": "bold 230 on 24",
@@ -78,6 +84,7 @@ BUILTIN_THEMES = {
         "marked": "bold 136", "cursor": "230 on 240", "dim": "242",
         "border": "240", "message": "246", "error": "bold 160",
         "syn_keyword": "bold 64", "syn_string": "37", "syn_comment": "242", "syn_number": "125", "syn_func": "33", "syn_type": "136", "git_modified": "136", "git_new": "64", "git_ignored": "242",
+        "hover": "on 235", "hover_accent": "33",
     },
     "mono": {
         "tab": "reverse", "tab_active": "bold underline",
@@ -86,6 +93,7 @@ BUILTIN_THEMES = {
         "marked": "bold underline", "cursor": "reverse", "dim": "dim",
         "border": "dim", "message": "default", "error": "bold",
         "syn_keyword": "bold", "syn_string": "default", "syn_comment": "dim", "syn_number": "default", "syn_func": "bold", "syn_type": "underline", "git_modified": "bold", "git_new": "underline", "git_ignored": "dim",
+        "hover": "bold", "hover_accent": "default",
     },
 }
 
@@ -99,7 +107,7 @@ CAELESTIA_THEME = {
     "dim": "bright-black", "border": "black", "message": "default", "error": "bold red",
     "syn_keyword": "bold 16", "syn_string": "18", "syn_comment": "bright-black",
     "syn_number": "cyan", "syn_func": "blue", "syn_type": "17", "git_modified": "18",
-    "git_new": "green", "git_ignored": "bright-black",
+    "git_new": "green", "git_ignored": "bright-black", "hover": "on black", "hover_accent": "16",
 }
 
 COLOR_NAMES = {"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4,
@@ -244,6 +252,9 @@ class Painter:
 
     def apply(self, name, theme):
         self.name = name
+        self.theme = dict(theme)
+        self.spec_cache = {}   # styles by spec get fresh pairs for the new theme
+        self.hover_cache = {}
         ncolors = curses.COLORS if self.has_color else 0
         self.styles = {}
         for i, role in enumerate(ROLES, start=1):
@@ -351,6 +362,27 @@ class Painter:
             except curses.error:
                 return fallback
         cache[spec] = attr
+        return attr
+
+    def hover_attr(self, role):
+        """An entry's own style (e.g. a folder's colour) under the hover style:
+        the hover background with the entry's foreground, or hover attributes
+        added on top when the hover style has no colour."""
+        cache = self.__dict__.setdefault("hover_cache", {})
+        if role in cache:
+            return cache[role]
+        theme = getattr(self, "theme", {})
+        try:
+            base = StyleSpec.parse(theme.get(role, "default"))
+            hover = StyleSpec.parse(theme.get("hover", "bold"))
+        except ValueError:
+            return self.style(role)
+        if hover.bg >= 0 or hover.fg >= 0:
+            combined = StyleSpec(hover.fg if hover.fg >= 0 else base.fg, hover.bg, base.attrs | hover.attrs)
+            attr = self.spec_attr(str(combined), self.style(role) | hover.attr_mask)
+        else:
+            attr = self.style(role) | hover.attr_mask
+        cache[role] = attr
         return attr
 
     def style(self, role):

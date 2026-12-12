@@ -195,7 +195,7 @@ class UI:
         self.put(h - 1, 0, text, self.style("error" if error else "message"))
 
     # ---------- input ----------
-    def read_key(self, timeout_ms=None):
+    def read_key(self, timeout_ms=None, motion=False):
         """Returns (raw, name). name is 'resize' after a terminal resize.
 
         With timeout_ms, returns (None, None) if no key arrives in time
@@ -217,8 +217,8 @@ class UI:
                 self.invalidate_graphics()
             elif name == "mouse":
                 event = self.read_mouse()
-                if event is None:
-                    continue  # movement or a button we don't use
+                if event is None or (event.kind == "move" and not motion):
+                    continue  # a button we don't use, or movement nobody asked for
                 return event, "mouse"
             return raw, name
 
@@ -227,24 +227,43 @@ class UI:
         """Report clicks and the wheel (off: the terminal selects text as usual)."""
         mask = 0
         if on:
-            # clicks only (not press/release), so curses can tell double-clicks apart
+            # clicks only (not press/release), so curses can tell double-clicks apart,
+            # plus motion for the hover effect
             mask = (curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED
-                    | curses.BUTTON4_PRESSED | WHEEL_DOWN)
+                    | curses.BUTTON4_PRESSED | WHEEL_DOWN | curses.REPORT_MOUSE_POSITION)
         try:
             curses.mousemask(mask)
             curses.mouseinterval(200 if on else 0)
         except curses.error:
             pass
+        self.mouse_on = on
+        self._motion(on)
+
+    def _motion(self, on):
+        """Ask the terminal to report mouse movement (any-event tracking, 1003),
+        which curses doesn't turn on by itself."""
+        self.write_raw(b"\x1b[?1003h" if on else b"\x1b[?1003l")
+
+    def pause_mouse(self):
+        """Before handing the terminal to another program (editor, shell)."""
+        if getattr(self, "mouse_on", False):
+            self._motion(False)
+
+    def resume_mouse(self):
+        if getattr(self, "mouse_on", False):
+            self._motion(True)
 
     def read_mouse(self):
         """The last mouse event as Mouse(x, y, kind) or None.
 
-        kind: 'click', 'double', 'wheel_up' or 'wheel_down'."""
+        kind: 'click', 'double', 'wheel_up', 'wheel_down' or 'move'."""
         try:
             _, x, y, _, bstate = curses.getmouse()
         except curses.error:
             return None
-        if bstate & curses.BUTTON1_DOUBLE_CLICKED:
+        if bstate & curses.REPORT_MOUSE_POSITION:
+            kind = "move"
+        elif bstate & curses.BUTTON1_DOUBLE_CLICKED:
             kind = "double"
         elif bstate & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
             kind = "click"

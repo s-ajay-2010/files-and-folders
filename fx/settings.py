@@ -31,6 +31,7 @@ OPTIONS = [
     ("highlight", "Syntax highlighting in previews"),
     ("render_previews", "Render Markdown / JSON / CSV"),
     ("caelestia_live", "Follow caelestia scheme changes live"),
+    ("hover_selects", "Mouse hover selects the file"),
     ("icons", "File icons (Nerd Font, like eza)"),
     ("ls_colors", "File colours from LS_COLORS"),
     ("zoxide", "Share visited folders with zoxide"),
@@ -79,7 +80,7 @@ class Settings(View):
             note = "" if self.cfg.icons != "auto" else (" → on" if self.cfg.icons_on else " → off")
             return f"{self.cfg.icons}{note} ▸"
         if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status", "ls_colors", "zoxide",
-                   "render_previews", "caelestia_live"):
+                   "render_previews", "caelestia_live", "hover_selects"):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
@@ -212,7 +213,7 @@ class Settings(View):
             self.info(f"Icons: {self.option_value('icons').rstrip(' ▸')}"
                       + (" (auto: on when your shell uses eza/lsd icons)" if value == "auto" else ""))
         elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse", "highlight", "git_status",
-                     "ls_colors", "zoxide", "render_previews", "caelestia_live"):
+                     "ls_colors", "zoxide", "render_previews", "caelestia_live", "hover_selects"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})

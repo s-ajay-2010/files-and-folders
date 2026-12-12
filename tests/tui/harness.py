@@ -111,6 +111,12 @@ class FX:
         self.pump(wait)  # clicks arrive after curses' double-click interval
         return self
 
+    def move(self, x, y, wait=0.2):
+        """The mouse moves to (x, y) with no button held (SGR code 35)."""
+        os.write(self.fd, f"\x1b[<35;{x + 1};{y + 1}M".encode())
+        self.pump(wait)
+        return self
+
     def wheel(self, x, y, down=True, wait=0.35):
         os.write(self.fd, f"\x1b[<{65 if down else 64};{x + 1};{y + 1}M".encode())
         self.pump(wait)

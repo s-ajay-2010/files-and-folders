@@ -185,6 +185,8 @@ ROLE_SOURCES = {
     "git_modified": ["fish_color_param"],
     "git_new": ["fish_color_command"],
     "git_ignored": ["fish_color_autosuggestion", "fish_color_comment"],
+    "hover": ["fish_color_selection", "fish_pager_color_selected_background"],
+    "hover_accent": ["fish_color_command"],
 }
 
 

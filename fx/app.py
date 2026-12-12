@@ -55,6 +55,7 @@ def main(argv=None):
             shell.run()
         finally:
             ui.close_graphics()
+            ui.set_mouse(False)  # stop motion reports before handing the terminal back
         return shell.explorer.cwd
 
     try:
