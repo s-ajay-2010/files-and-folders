@@ -91,7 +91,7 @@ PRESETS = {
 }
 PRESET_INFO = {
     "vim": "Letter keys: hjkl to move, single letters for commands",
-    "classic": "Arrow keys and F-keys (F5 copy, F6 cut, F8 delete, F10 quit)",
+    "classic": "Arrow keys and F-keys (F5 copy, F6 cut, F8 trash, F10 quit)",
 }
 
 # ---------------------------------------------------------------------------

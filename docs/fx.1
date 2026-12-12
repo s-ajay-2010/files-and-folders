@@ -1,0 +1,203 @@
+.TH FX 1 "" "fx 0.1.0" "User Commands"
+.SH NAME
+fx \- terminal file explorer with previews, archives, search and a player
+.SH SYNOPSIS
+.B fx
+[\fB\-\-config\fR \fIFILE\fR] [\fB\-\-welcome\fR] [\fB\-\-choosedir\fR \fIFILE\fR] [\fB\-\-dump\-config\fR] [\fIDIRECTORY\fR]
+.SH DESCRIPTION
+fx is a file explorer for the terminal. The Files tab shows a folder (or two side by side) and a
+preview of the selected item: text with syntax highlighting, rendered Markdown, a hex dump of
+binary files, pictures, PDF pages, video thumbnails and the contents of archives. Enter opens
+folders, archives (read\-only), a full\-screen picture or PDF viewer, or plays video and audio.
+.PP
+Deleting moves files to the trash and most changes can be undone. Copies and moves run in the
+background. The Help tab lists every key and lets you rebind them by pressing the new key; the
+Settings tab holds options and a colour editor.
+.SH OPTIONS
+.TP
+.BI \-\-config " FILE"
+Use FILE instead of the default config; keymaps are read from a keymaps/ folder next to it.
+.TP
+.B \-\-welcome
+Show the first\-run setup screen.
+.TP
+.BI \-\-choosedir " FILE"
+On quit, write the last folder to FILE (for a shell function that changes directory).
+.TP
+.B \-\-dump\-config
+Print a commented config file and exit.
+.SH KEYS
+Defaults for the two built\-in keymaps, \fBvim\fR and \fBclassic\fR. All can be changed in the Help tab.
+.SS Navigation
+.TP
+\fBj, \(da\fR  (classic: \(da)
+Move down
+.TP
+\fBk, \(ua\fR  (classic: \(ua)
+Move up
+.TP
+\fBg, Home\fR  (classic: Home)
+Go to top
+.TP
+\fBG, End\fR  (classic: End)
+Go to bottom
+.TP
+\fBPgDn, Ctrl\-F, Ctrl\-D\fR  (classic: PgDn)
+Page down
+.TP
+\fBPgUp, Ctrl\-B, Ctrl\-U\fR  (classic: PgUp)
+Page up
+.TP
+\fBl, Enter, \(->\fR  (classic: Enter, \(->)
+Open directory or file
+.TP
+\fBh, \(<-, Backspace\fR  (classic: Backspace, \(<-)
+Go to parent directory
+.TP
+\fB~\fR  (classic: ~)
+Go to home directory
+.TP
+\fBH\fR  (classic: Ctrl\-U)
+Back to the previous folder
+.TP
+\fBL\fR  (classic: Ctrl\-Y)
+Forward again
+.TP
+\fBCtrl\-P\fR  (classic: Ctrl\-P)
+Find files by name (fuzzy)
+.TP
+\fBCtrl\-G\fR  (classic: Ctrl\-G)
+Search inside files
+.TP
+\fBm\fR  (classic: Ctrl\-D)
+Bookmark this folder
+.TP
+\fB\&'\fR  (classic: Ctrl\-B)
+Bookmarks and recent folders
+.SS View
+.TP
+\fB/\fR  (classic: /, Ctrl\-F)
+Filter entries
+.TP
+\fBc\fR  (classic: Ctrl\-L)
+Clear filter and marks
+.TP
+\fB\&.\fR  (classic: \&.)
+Show / hide hidden files
+.TP
+\fBs\fR  (classic: F9)
+Cycle sort: name / size / modified
+.TP
+\fBr\fR  (classic: Ctrl\-R)
+Reverse sort order
+.TP
+\fBt\fR  (classic: Ctrl\-T)
+Next colour theme
+.TP
+\fBT\fR  (classic: F12)
+Choose a colour theme
+.SS Files
+.TP
+\fBSpace\fR  (classic: Ins, Space)
+Mark / unmark entry
+.TP
+\fBa\fR  (classic: Ctrl\-N)
+New file
+.TP
+\fBA\fR  (classic: F7)
+New directory
+.TP
+\fBR\fR  (classic: F2)
+Rename
+.TP
+\fBy\fR  (classic: F5)
+Copy (marked or current)
+.TP
+\fBx\fR  (classic: F6)
+Cut (marked or current)
+.TP
+\fBp\fR  (classic: Ctrl\-V)
+Paste into current directory
+.TP
+\fBD\fR  (classic: F8, Del)
+Move to trash
+.TP
+\fBX\fR  (classic: X)
+Delete permanently (asks to confirm)
+.TP
+\fBu\fR  (classic: u)
+Undo last change
+.TP
+\fBz\fR  (classic: z)
+Compress into an archive
+.TP
+\fBJ\fR  (classic: J)
+Background jobs (progress, cancel)
+.SS Programs
+.TP
+\fBe\fR  (classic: F4)
+Open in $EDITOR
+.TP
+\fBo\fR  (classic: F3)
+Open with system default app
+.TP
+\fB!\fR  (classic: Ctrl\-O)
+Run a shell in this directory
+.SS View
+.TP
+\fBi\fR  (classic: i)
+Details about the selected item
+.TP
+\fBU\fR  (classic: U)
+Calculate folder sizes
+.TP
+\fBw\fR  (classic: Ctrl\-W)
+Switch pane (opens a second pane)
+.TP
+\fBW\fR  (classic: Ctrl\-X)
+One pane / two panes
+.SS fx
+.TP
+\fBTab\fR  (classic: Tab)
+Next tab
+.TP
+\fBShift\-Tab\fR  (classic: Shift\-Tab)
+Previous tab
+.TP
+\fB?\fR  (classic: F1, ?)
+Help and keybindings tab
+.TP
+\fB,\fR  (classic: F11, Ctrl\-K)
+Settings tab (options and colours)
+.TP
+\fBEsc, q, Q\fR  (classic: Esc, F10, q)
+Quit
+.SH FILES
+.TP
+.I ~/.config/fx/config.ini
+Options, extra keys and custom [theme:NAME] sections.
+.TP
+.I ~/.config/fx/keymaps/NAME.ini
+Saved keymaps.
+.TP
+.I ~/.local/state/fx/state.json
+Bookmarks and recent folders.
+.TP
+.I ~/.local/share/Trash
+The trash (freedesktop.org Trash specification).
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_DATA_HOME
+Move the folders above.
+.TP
+.B VISUAL, EDITOR
+Editor for files and bulk rename.
+.TP
+.B COLORTERM
+truecolor or 24bit enables 24\-bit colour pictures and video.
+.SH OPTIONAL PROGRAMS
+Pillow or ImageMagick (more picture formats), Pygments (highlighting), Poppler (PDF text and pages),
+FFmpeg (video and audio), ripgrep (fast search inside files), 7z (7z, rar, iso), git (status marks).
+fx works without them, with fewer formats.
+.SH SEE ALSO
+The README in the source tree.

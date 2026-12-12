@@ -1,12 +1,46 @@
 # fx — terminal file explorer
 
-A two-pane terminal file explorer with text, picture, PDF and video previews, a built-in video and audio player, browsing inside archives, keybindings you can change and colour themes. It needs only Python 3 and its standard library (`curses`). Pillow or ImageMagick, if installed, are used for more picture formats.
+A terminal file explorer. It has:
+
+- previews of text (syntax-highlighted), Markdown, JSON, binary files (as a hex dump), pictures, PDFs and video
+- a built-in video and audio player
+- browsing inside archives
+- fuzzy file search and search inside files
+- bookmarks, and one or two panes, with mouse support
+- trash with undo, bulk rename and background copies
+- git status marks and folder sizes
+- keybindings you can change, and colour themes
+
+It needs only Python 3.10 or later and its standard library (`curses`). So far it has been tested only on Python 3.14. Optional programs add more formats: see [Optional programs](#optional-programs).
+
+## Install
+
+```sh
+pipx install .                 # or: pip install --user .
+pipx install '.[all]'          # also install Pillow and Pygments
+fx [DIR]
+man fx                         # the manual page (docs/fx.1)
+```
+
+Or run it from the source folder without installing:
 
 ```sh
 ./bin/fx [DIR]
-# or put it on your PATH:
-ln -s "$PWD/bin/fx" ~/.local/bin/fx
+ln -s "$PWD/bin/fx" ~/.local/bin/fx   # put it on your PATH
 ```
+
+### Optional programs
+
+| Program | Adds |
+|---|---|
+| Pillow or ImageMagick | more picture formats (only PNG/BMP/PPM work without either) |
+| Pygments | syntax highlighting for hundreds of languages (a built-in highlighter covers Python, JS/TS, shell, C/C++, Go, Rust and Java) |
+| Poppler (`pdftotext`, `pdftoppm`) | better PDF text and page pictures |
+| FFmpeg (`ffmpeg`, `ffprobe`, `ffplay`) | video and audio previews and playback |
+| ripgrep (`rg`) | faster search inside files |
+| `7z` | 7z, rar and iso archives |
+| `git` | status marks and the branch name |
+| `file` | file types in the info popup |
 
 ## First run
 
@@ -14,12 +48,76 @@ The first time you start fx, a welcome screen walks you through three steps:
 
 1. **Keys**: pick a keymap. Each one shows its main shortcuts as you move through the list.
    - `vim`: hjkl to move, single letters for commands
-   - `classic`: arrow keys and F-keys (F5 copy, F6 cut, F8 delete, F10 quit)
+   - `classic`: arrow keys and F-keys (F5 copy, F6 cut, F8 trash, F10 quit)
    - any keymaps you've saved yourself
 2. **Theme**: pick a colour theme. The screen changes as you move through the list.
 3. **Ready**: choose whether to show hidden files and whether to show the welcome screen every time fx starts. You can also customise keys here, then start fx.
 
 Nothing is saved until you choose **Start fx**. Esc on the first step leaves without saving. Run `fx --welcome` to see this screen again.
+
+## Working with files
+
+| Key (vim / classic) | Action |
+|---|---|
+| `D` / `F8` | move to the **trash** (the same trash your desktop uses; `trash = no` deletes for good instead) |
+| `X` | delete **permanently**, after you confirm |
+| `u` | **undo** the last trash, rename, bulk rename, new file, paste, move or compress |
+| `R` | rename; with two or more marked files, a **bulk rename**: their names open in `$EDITOR`, one per line, and fx renames them when you save (swaps like a↔b work) |
+| `y` `x` `p` / `F5` `F6` `Ctrl-V` | copy, cut, paste: paste runs in the **background** with progress in the status bar |
+| `z` | **compress** the selection into `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` or `.tar` (the format comes from the name you type) |
+| `J` | list background jobs; Enter on a running one cancels it, and fx removes any half-copied file |
+
+Bulk rename refuses a list with a different number of lines, duplicate names, or names that already exist, and changes nothing in that case.
+
+## Finding things
+
+| Key (vim / classic) | Action |
+|---|---|
+| `Ctrl-P` | **find files by name**: type a few letters of a name (fuzzy, e.g. `hlp` finds `helpers.py`); Enter jumps to the file |
+| `Ctrl-G` | **search inside files** (uses ripgrep when installed); Enter jumps to the file and shows the matching line |
+| Tab (in the finder) | switch between names and contents |
+| `m` / `Ctrl-D` | **bookmark** this folder under a letter (Backspace removes the bookmark) |
+| `'` / `Ctrl-B` | **go to**: press a bookmark letter, `1`–`9` for a recent folder, or Enter for the full list |
+| `H` / `L` (classic `Ctrl-U` / `Ctrl-Y`) | **back** / **forward** through the folders you've visited |
+
+The finder skips `.git`, `node_modules`, `__pycache__`, virtualenvs and build folders, and hidden files unless they're shown. It indexes up to 200,000 entries. Bookmarks and recent folders are kept in `~/.local/state/fx/state.json`.
+
+## Two panes and the mouse
+
+`W` (classic `Ctrl-X`) shows two folders side by side, and `w` (`Ctrl-W`) switches between them. To copy across, copy (`y`) in one pane, switch, and paste (`p`). Paste always goes into the active pane.
+
+Mouse:
+- click selects (and focuses that pane), double-click opens, and the wheel scrolls
+- the Files / Help / Settings tabs are clickable
+- rows in Help and Settings act on a double-click, or on a click on the selected row
+- popup lists pick on click and close when you click outside them
+
+Turn the mouse off in Settings (`mouse = no`) to let the terminal select text again.
+
+## Previews of text, code and binary files
+
+- **Code** is coloured using the theme's `syn_*` colours: with Pygments when installed, otherwise with a built-in highlighter for common languages.
+- **JSON** is pretty-printed, and **Markdown** is rendered: headings, lists, checkboxes, quotes, code blocks, emphasis and links.
+- **Binary files** show a hex dump.
+- Turn highlighting off with `highlight = no`.
+
+`i` shows **details** about the selected item: type, size (folder sizes included), dates, permissions, owner, link target, git state, and picture, PDF, video or archive details.
+
+`U` measures the **size of every folder** here, in the background, and shows it in the list. Sorting by size (`s`) measures folders and sorts them by their contents.
+
+In a git repository, the list shows a one-letter **git status** next to each name (in the theme's `git_*` colours), and the status bar shows the branch. A folder takes the most important state of anything changed inside it:
+
+| Mark | Meaning |
+|---|---|
+| `M` | modified |
+| `A` | added |
+| `R` | renamed |
+| `D` | deleted |
+| `?` | new (untracked) |
+| `!` | ignored |
+| `U` | conflict |
+
+Turn this off with `git_status = no`.
 
 ## Picture previews
 
@@ -216,7 +314,21 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/app.py` | command-line arguments; runs the welcome screen, then the shell |
 | `fx/shell.py` | top bar and tabs; sends keys to the active tab; changes to the theme and keymap |
 | `fx/view.py` | base class for the tabs |
-| `fx/explorer.py` | Files tab: the two-pane browser and its actions |
+| `fx/explorer.py` | Files tab: layout (one or two panes + preview), previews, mouse, viewing actions |
+| `fx/pane.py` | one folder list: location, entries, cursor, marks, filter, archives, history |
+| `fx/fileops.py` | file-changing actions: create, rename, bulk rename, copy/paste, trash, undo, compress, jobs |
+| `fx/navops.py` | find, search inside files, bookmarks, recent folders, back/forward |
+| `fx/finder.py` | the find popup |
+| `fx/search.py` | name index, fuzzy matching, search inside files (no curses) |
+| `fx/bookmarks.py` | bookmarks and recent folders, saved between runs |
+| `fx/trash.py` | freedesktop.org trash: move to trash, restore |
+| `fx/undo.py` | undo history |
+| `fx/jobs.py` | background copy / move / extract / compress with progress and cancel |
+| `fx/bulkrename.py` | validates and applies bulk renames (two-step, so swaps work) |
+| `fx/highlight.py` | syntax highlighting, JSON and Markdown for previews (no curses) |
+| `fx/gitstatus.py` | git status read in the background |
+| `fx/dirsize.py` | folder sizes added up in the background |
+| `fx/info.py` | the details shown by the info popup |
 | `fx/keyeditor.py` | Help tab: shortcut list and key editor (also used by the welcome screen) |
 | `fx/settings.py` | Settings tab: options and the colour list |
 | `fx/colors.py` | palette picker and colour editor popups |
@@ -238,7 +350,17 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/graphics.py` | picture renderers: kitty, sixel, true-colour quadrant blocks, 256-colour cells (no curses) |
 | `fx/termcaps.py` | asks the terminal at startup what it can draw |
 
-To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method in `explorer.py`. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
+To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method on the Files view (`explorer.py`, or the `fileops.py` / `navops.py` mixins). Then run `tools/gen_manpage.py` to update the man page. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
+
+## Tests
+
+```sh
+python -m unittest discover -s tests -t .
+```
+
+- `tests/unit` covers the non-UI modules.
+- `tests/tui` drives fx in a pseudo-terminal and reads the screen with [pyte](https://pypi.org/project/pyte/) (`pip install pyte`; skipped without it). These tests use private config, state and trash folders and never touch yours.
+- Tests that need ffmpeg, git, Poppler, ripgrep or 7z are skipped when those programs are missing.
 
 ## cd into the last directory on quit (fish)
 

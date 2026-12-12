@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fx-explorer"
+version = "0.1.0"
+description = "A terminal file explorer with picture, PDF and video previews, archives, search and a built-in player"
+readme = "README.md"
+# syntax-checked against 3.10; tested on 3.14
+requires-python = ">=3.10"
+dependencies = []  # the standard library is enough; the extras add more formats
+
+[project.optional-dependencies]
+pictures = ["Pillow"]
+highlight = ["Pygments"]
+all = ["Pillow", "Pygments"]
+test = ["pyte"]
+
+[project.scripts]
+fx = "fx.app:main"
+
+[tool.setuptools]
+packages = ["fx"]
+
+[tool.setuptools.data-files]
+"share/man/man1" = ["docs/fx.1"]
