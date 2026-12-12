@@ -122,7 +122,7 @@ class Finder:
                 raw, name = self.ui.read_key(100 if busy else None)
                 if name is None or name == "resize":
                     continue
-                if name == "esc":
+                if name == "esc" or (name == "mouse" and raw.kind == "back"):
                     return None
                 if name == "enter":
                     return self.choice()

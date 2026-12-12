@@ -256,6 +256,26 @@ class Explorer(FileOps, NavOps, View):
         self.ui.invalidate_graphics()
 
     # ---------- mouse ----------
+    def mouse_forward(self, m):
+        """The mouse's forward button: into the folder (or archive) under the
+        pointer, or else the selected one. After back, that is where you were."""
+        lh = self.list_height()
+        if 1 <= m.y <= lh:
+            for i, x, width in self.layout()[0]:
+                pane = self.panes[i]
+                row = pane.top + m.y - 1
+                if x <= m.x < x + width and row < len(pane.entries):
+                    e = pane.entries[row]
+                    if e.is_dir or is_archive(e.name):
+                        self.active, pane.cursor = i, row
+                        self.do_open()
+                        return
+        cur = self.current()
+        if cur and (cur.is_dir or is_archive(cur.name)):
+            self.do_open()
+        else:
+            self.info("Nothing to go into here: point at a folder")
+
     # ---------- hover ----------
     def set_hover(self, target):
         """target: (pane, screen row) under the mouse, or None."""
@@ -312,6 +332,14 @@ class Explorer(FileOps, NavOps, View):
         """Click selects (and focuses that pane), double-click opens, wheel scrolls,
         moving the mouse over a row animates a hover highlight."""
         lh = self.list_height()
+        if m.kind == "back":
+            self.do_parent()  # out of this folder (or archive), selecting where we were
+            return True
+        if m.kind == "forward":
+            self.mouse_forward(m)
+            return True
+        if m.kind not in ("move", "click", "double", "wheel_up", "wheel_down"):
+            return True
         if m.kind == "move":
             target = None
             if 1 <= m.y <= lh:

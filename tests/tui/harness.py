@@ -111,6 +111,19 @@ class FX:
         self.pump(wait)  # clicks arrive after curses' double-click interval
         return self
 
+    def side_button(self, code, x, y, wait=0.4):
+        os.write(self.fd, f"\x1b[<{code};{x + 1};{y + 1}M\x1b[<{code};{x + 1};{y + 1}m".encode())
+        self.pump(wait)
+        return self
+
+    def back(self, x=5, y=5, **kw):
+        """The mouse's back button (button 8, SGR code 128)."""
+        return self.side_button(128, x, y, **kw)
+
+    def forward(self, x=5, y=5, **kw):
+        """The mouse's forward button (button 9, SGR code 129)."""
+        return self.side_button(129, x, y, **kw)
+
     def move(self, x, y, wait=0.2):
         """The mouse moves to (x, y) with no button held (SGR code 35)."""
         os.write(self.fd, f"\x1b[<35;{x + 1};{y + 1}M".encode())

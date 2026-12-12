@@ -192,6 +192,8 @@ class TextView:
             if name == "mouse":
                 if raw.kind in ("wheel_up", "wheel_down"):
                     self.top += -3 if raw.kind == "wheel_up" else 3
+                if raw.kind == "back":  # the mouse's back button closes the reader
+                    break
                 continue
             if name in ("q", "esc", "Q") or self.explorer.cfg.keymap.action(name) == "quit":
                 break

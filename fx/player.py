@@ -177,8 +177,12 @@ class Player:
                 if self.reader and not self.paused and not self.ended:
                     nxt = self.reader.next_time()
                     wait = 0.01 if nxt is None else max(0.001, min(0.25, nxt - self.now()))
-                _, name = self.ui.read_key(max(1, int(wait * 1000)))
+                raw, name = self.ui.read_key(max(1, int(wait * 1000)))
                 if name is None:
+                    continue
+                if name == "mouse":
+                    if raw.kind == "back":  # the mouse's back button leaves the player
+                        return
                     continue
                 if not self.handle(name):
                     return

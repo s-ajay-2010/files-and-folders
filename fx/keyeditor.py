@@ -140,6 +140,10 @@ class KeyEditor(View):
     # ---------- mouse ----------
     def handle_mouse(self, m):
         """Click selects a row; double-click (or clicking the selected row) acts on it."""
+        if m.kind == "back":
+            return "leave"  # the mouse's back button returns to Files
+        if m.kind not in ("click", "double", "wheel_up", "wheel_down"):
+            return True
         if m.kind in ("wheel_up", "wheel_down"):
             for _ in range(3):
                 self.move(-1 if m.kind == "wheel_up" else 1)

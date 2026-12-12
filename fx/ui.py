@@ -2,14 +2,19 @@
 
 import curses
 import os
+import time
 
 from .graphics import KITTY_DELETE_ALL, KITTY_FREE_ALL
 from .keys import display_key, key_name
 from .termcaps import TermCaps
 
 
-# the wheel-down button (button 5) isn't named in every curses build
-WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0x200000)
+# Mouse reports are read by fx itself (SGR / mode 1006: ESC [ < b ; x ; y M|m),
+# because ncurses only knows buttons 1-5 and misreports the back/forward buttons
+# (8 and 9) as a left-button press.
+MOUSE_ON = b"\x1b[?1000h\x1b[?1003h\x1b[?1006h"   # buttons, all motion, SGR format
+MOUSE_OFF = b"\x1b[?1003l\x1b[?1000l\x1b[?1006l"
+DOUBLE_CLICK = 0.3  # seconds between presses that make a double-click
 
 
 def _private_use(c):
@@ -215,65 +220,97 @@ class UI:
                 curses.update_lines_cols()
                 self.caps.refresh_cell_size()
                 self.invalidate_graphics()
-            elif name == "mouse":
-                event = self.read_mouse()
-                if event is None or (event.kind == "move" and not motion):
-                    continue  # a button we don't use, or movement nobody asked for
+            elif name == "mouse" or (raw == "\x1b" and self._peek_sgr()):
+                event = self.read_mouse()  # always read the whole report, so none of it leaks as keys
+                if event is None or (event.kind == "move" and not motion) or not getattr(self, "mouse_on", False):
+                    continue  # unused button, unwanted movement, or the mouse is turned off
                 return event, "mouse"
             return raw, name
 
     # ---------- mouse ----------
     def set_mouse(self, on):
-        """Report clicks and the wheel (off: the terminal selects text as usual)."""
-        mask = 0
-        if on:
-            # clicks only (not press/release), so curses can tell double-clicks apart,
-            # plus motion for the hover effect
-            mask = (curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED
-                    | curses.BUTTON4_PRESSED | WHEEL_DOWN | curses.REPORT_MOUSE_POSITION)
+        """Report clicks, the wheel, motion and the back/forward buttons (off: the
+        terminal selects text as usual). fx parses the reports itself."""
         try:
-            curses.mousemask(mask)
-            curses.mouseinterval(200 if on else 0)
+            curses.mousemask(0)  # keep ncurses out of it: it would misread some buttons
         except curses.error:
             pass
         self.mouse_on = on
-        self._motion(on)
-
-    def _motion(self, on):
-        """Ask the terminal to report mouse movement (any-event tracking, 1003),
-        which curses doesn't turn on by itself."""
-        self.write_raw(b"\x1b[?1003h" if on else b"\x1b[?1003l")
+        self.write_raw(MOUSE_ON if on else MOUSE_OFF)
 
     def pause_mouse(self):
         """Before handing the terminal to another program (editor, shell)."""
         if getattr(self, "mouse_on", False):
-            self._motion(False)
+            self.write_raw(MOUSE_OFF)
 
     def resume_mouse(self):
         if getattr(self, "mouse_on", False):
-            self._motion(True)
+            self.write_raw(MOUSE_ON)
 
-    def read_mouse(self):
-        """The last mouse event as Mouse(x, y, kind) or None.
-
-        kind: 'click', 'double', 'wheel_up', 'wheel_down' or 'move'."""
+    def _getch(self, timeout_ms):
+        self.scr.timeout(timeout_ms)
         try:
-            _, x, y, _, bstate = curses.getmouse()
+            return self.scr.get_wch()
         except curses.error:
             return None
-        if bstate & curses.REPORT_MOUSE_POSITION:
-            kind = "move"
-        elif bstate & curses.BUTTON1_DOUBLE_CLICKED:
-            kind = "double"
-        elif bstate & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
-            kind = "click"
-        elif bstate & curses.BUTTON4_PRESSED:
-            kind = "wheel_up"
-        elif bstate & WHEEL_DOWN:
-            kind = "wheel_down"
+        finally:
+            self.scr.timeout(-1)
+
+    def _peek_sgr(self):
+        """After a plain ESC: is this the start of a mouse report (ESC [ <)?
+        (When terminfo's mouse prefix differs, ncurses passes it through.)"""
+        a = self._getch(10)
+        if a == "[":
+            b = self._getch(10)
+            if b == "<":
+                return True
+            if b is not None:
+                curses.unget_wch(b)
+        if a is not None:
+            curses.unget_wch(a)
+        return False
+
+    def read_mouse(self):
+        """Read the rest of an SGR mouse report ("b;x;yM" or "...m") and turn it
+        into Mouse(x, y, kind), or None for events fx doesn't use.
+
+        kind: 'click', 'double', 'wheel_up', 'wheel_down', 'move', 'back',
+        'forward', 'middle' or 'right'."""
+        buf = ""
+        while len(buf) < 24:
+            c = self._getch(50)
+            if c is None or not isinstance(c, str):
+                return None
+            if c in "Mm":
+                break
+            buf += c
         else:
             return None
-        return Mouse(x, y, kind)
+        try:
+            b, x, y = (int(v) for v in buf.split(";"))
+        except ValueError:
+            return None
+        x, y = x - 1, y - 1
+        pressed = c == "M"
+        b &= ~(4 | 8 | 16)  # shift / alt / ctrl don't matter here
+        if b & 32:
+            return Mouse(x, y, "move") if pressed else None
+        if b & 64:
+            return Mouse(x, y, {64: "wheel_up", 65: "wheel_down"}.get(b, "")) if b in (64, 65) else None
+        if not pressed:
+            return None  # act on presses; releases carry nothing new
+        if b & 128:
+            kind = {128: "back", 129: "forward"}.get(b)
+            return Mouse(x, y, kind) if kind else None
+        if b == 0:
+            now = time.monotonic()
+            last = getattr(self, "_last_press", None)
+            self._last_press = (now, x, y)
+            if last and now - last[0] < DOUBLE_CLICK and (last[1], last[2]) == (x, y):
+                self._last_press = None
+                return Mouse(x, y, "double")
+            return Mouse(x, y, "click")
+        return Mouse(x, y, {1: "middle", 2: "right"}.get(b, "click"))
 
     def prompt(self, label, initial=""):
         """Single-line input on the bottom row. Returns None on Esc."""
@@ -387,6 +424,10 @@ class UI:
             moved = False
             if name == "mouse":
                 inside = y + 1 <= raw.y < y + 1 + rows and x < raw.x < x + w - 1
+                if raw.kind == "back":
+                    return None  # the mouse's back button cancels
+                if raw.kind not in ("click", "double", "wheel_up", "wheel_down"):
+                    continue
                 if not inside:
                     if raw.kind in ("click", "double"):
                         return None  # clicking outside closes the popup

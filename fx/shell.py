@@ -171,7 +171,7 @@ class Shell:
             if self.active == "files":
                 self.explorer.handle_mouse(m)
             return
-        if m.y == 0:
+        if m.y == 0 and m.kind in ("click", "double"):
             for start, end, key in getattr(self, "tab_spans", []):
                 if start <= m.x < end and m.kind in ("click", "double"):
                     self.switch_to(key)
