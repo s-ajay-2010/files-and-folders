@@ -92,6 +92,7 @@ fx picks up your shell setup where it can:
 | fish vi key bindings (`fish_key_bindings`, or `fish_vi_key_bindings` / `fish_hybrid_key_bindings` in `config.fish`) | the vim keymap is preselected on first run |
 | `eza --icons` / `exa --icons` / `lsd` in your fish config | **Nerd Font icons** in the file list (`icons = auto`); force with `icons = yes` / `no` |
 | caelestia (`~/.local/state/caelestia/scheme.json`) | a **caelestia** theme: Material primary, secondary and tertiary from the terminal palette (slots 16–18), so fx changes with your wallpaper scheme; file kinds use the same ANSI colours as eza. Preselected on first run |
+| caelestia scheme changes while fx is open | fx notices within a second (by watching caelestia's state files), re-sends the new colours to its terminal (inside tmux too, via passthrough), redraws everything, and says which scheme was applied. Turn off with `caelestia_live = no` |
 | zoxide | `Z` jumps like `cd words` (end the words with a space to pick from all matches), and folders you open in fx are added to zoxide (`zoxide = no` turns that off) |
 | `LS_COLORS` | file names coloured by type and extension, like `ls` (`ls_colors = no` to use the theme instead) |
 

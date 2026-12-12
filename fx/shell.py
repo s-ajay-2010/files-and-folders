@@ -140,10 +140,13 @@ class Shell:
             busy, before = self.explorer.busy, self.explorer.progress()
             self.draw()
             busy = busy or self.explorer.busy or self.explorer.progress() != before
+            # while idle, wake once a second to notice caelestia scheme changes
+            timeout = 150 if busy else (1000 if self.watcher else None)
             try:
-                raw, name = self.ui.read_key(150 if busy else None)
+                raw, name = self.ui.read_key(timeout)
             except KeyboardInterrupt:
                 return
+            self.check_scheme()
             if name in ("resize", None):
                 continue
             view = self.view
@@ -167,6 +170,29 @@ class Shell:
         handler = getattr(self.view, "handle_mouse", None)
         if handler and handler(m) == "leave":
             self.switch_to("files")
+
+    # ---------- caelestia ----------
+    @property
+    def watcher(self):
+        """A SchemeWatcher while following caelestia live, else None."""
+        if not (self.cfg.caelestia_live and self.cfg.shell.has_caelestia):
+            return None
+        if self.__dict__.get("_watcher") is None:
+            from .caelestia import SchemeWatcher
+            self._watcher = SchemeWatcher()
+        return self._watcher
+
+    def check_scheme(self):
+        """caelestia applied a new scheme: re-send its colours to this terminal
+        (tmux doesn't pass them on) and redraw everything."""
+        watcher = self.watcher
+        if watcher is None or not watcher.changed():
+            return
+        from .caelestia import for_terminal
+        self.ui.write_raw(for_terminal(watcher.sequences(), bool(os.environ.get("TMUX"))))
+        self.ui.scr.clear()  # repaint every cell, for terminals that only recolour new text
+        self.ui.invalidate_graphics()
+        self.notify(f"caelestia: {watcher.describe()} applied")
 
     def global_key(self, name):
         action = self.cfg.keymap.action(name)

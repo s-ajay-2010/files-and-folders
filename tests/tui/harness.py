@@ -70,6 +70,7 @@ class FX:
 
     # ---------- io ----------
     def feed(self, data):
+        self.raw = (getattr(self, "raw", b"") + data)[-(1 << 20):]  # last 1 MB fx wrote, for byte checks
         # pyte lacks CSI n S (scroll up), which ncurses uses; emulate it
         parts = re.split(rb"\x1b\[(\d*)S", data)
         for i, part in enumerate(parts):
