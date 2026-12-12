@@ -26,6 +26,15 @@ ROLES = {
     "border": "Borders",
     "message": "Messages",
     "error": "Errors",
+    "syn_keyword": "Code: keywords and headings",
+    "syn_string": "Code: strings and code blocks",
+    "syn_comment": "Code: comments",
+    "syn_number": "Code: numbers and constants",
+    "syn_func": "Code: functions and links",
+    "syn_type": "Code: types and builtins",
+    "git_modified": "Git: modified",
+    "git_new": "Git: new / untracked",
+    "git_ignored": "Git: ignored",
 }
 
 BUILTIN_THEMES = {
@@ -36,6 +45,7 @@ BUILTIN_THEMES = {
         "broken": "red", "marked": "bold yellow", "cursor": "reverse",
         "dim": "bright-black", "border": "bright-black", "message": "default",
         "error": "bold red",
+        "syn_keyword": "bold magenta", "syn_string": "green", "syn_comment": "bright-black", "syn_number": "cyan", "syn_func": "blue", "syn_type": "yellow", "git_modified": "yellow", "git_new": "green", "git_ignored": "bright-black",
     },
     "gruvbox": {
         "tab": "235 on 214", "tab_active": "bold 223 on 237",
@@ -43,6 +53,7 @@ BUILTIN_THEMES = {
         "dir": "bold 109", "exec": "142", "link": "175", "broken": "167",
         "marked": "bold 214", "cursor": "bold 235 on 108", "dim": "245",
         "border": "239", "message": "223", "error": "bold 167",
+        "syn_keyword": "bold 167", "syn_string": "142", "syn_comment": "245", "syn_number": "175", "syn_func": "108", "syn_type": "214", "git_modified": "214", "git_new": "142", "git_ignored": "245",
     },
     "nord": {
         "tab": "236 on 110", "tab_active": "bold 253 on 238",
@@ -50,6 +61,7 @@ BUILTIN_THEMES = {
         "dir": "bold 110", "exec": "150", "link": "139", "broken": "174",
         "marked": "bold 222", "cursor": "236 on 109", "dim": "244",
         "border": "240", "message": "253", "error": "bold 174",
+        "syn_keyword": "bold 110", "syn_string": "150", "syn_comment": "244", "syn_number": "139", "syn_func": "109", "syn_type": "222", "git_modified": "222", "git_new": "150", "git_ignored": "244",
     },
     "dracula": {
         "tab": "236 on 141", "tab_active": "bold 253 on 236",
@@ -57,6 +69,7 @@ BUILTIN_THEMES = {
         "dir": "bold 141", "exec": "84", "link": "117", "broken": "203",
         "marked": "bold 228", "cursor": "bold 236 on 212", "dim": "61",
         "border": "61", "message": "253", "error": "bold 203",
+        "syn_keyword": "bold 212", "syn_string": "228", "syn_comment": "61", "syn_number": "141", "syn_func": "84", "syn_type": "117", "git_modified": "228", "git_new": "84", "git_ignored": "61",
     },
     "solarized": {
         "tab": "230 on 33", "tab_active": "bold 230 on 24",
@@ -64,6 +77,7 @@ BUILTIN_THEMES = {
         "dir": "bold 33", "exec": "64", "link": "37", "broken": "160",
         "marked": "bold 136", "cursor": "230 on 240", "dim": "242",
         "border": "240", "message": "246", "error": "bold 160",
+        "syn_keyword": "bold 64", "syn_string": "37", "syn_comment": "242", "syn_number": "125", "syn_func": "33", "syn_type": "136", "git_modified": "136", "git_new": "64", "git_ignored": "242",
     },
     "mono": {
         "tab": "reverse", "tab_active": "bold underline",
@@ -71,6 +85,7 @@ BUILTIN_THEMES = {
         "dir": "bold", "exec": "default", "link": "underline", "broken": "dim",
         "marked": "bold underline", "cursor": "reverse", "dim": "dim",
         "border": "dim", "message": "default", "error": "bold",
+        "syn_keyword": "bold", "syn_string": "default", "syn_comment": "dim", "syn_number": "default", "syn_func": "bold", "syn_type": "underline", "git_modified": "bold", "git_new": "underline", "git_ignored": "dim",
     },
 }
 

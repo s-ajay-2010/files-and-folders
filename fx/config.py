@@ -43,6 +43,8 @@ class Config:
         self.image_previews = self._bool(opts, "image_previews", True)
         self.trash = self._bool(opts, "trash", True)
         self.mouse = self._bool(opts, "mouse", True)
+        self.highlight = self._bool(opts, "highlight", True)
+        self.git_status = self._bool(opts, "git_status", True)
         self.pdf_preview = opts.get("pdf_preview", "auto").strip()
         if self.pdf_preview not in ("auto", "page", "text"):
             self.warnings.append("config: pdf_preview must be auto, page or text")
@@ -221,6 +223,10 @@ def default_config_text():
            "trash = yes",
            "; clicks and the mouse wheel; no = leave the mouse to the terminal (text selection)",
            "mouse = yes",
+           "; colour code, pretty-print JSON and render Markdown in previews",
+           "highlight = yes",
+           "; show git status marks in the file list and the branch in the status bar",
+           "git_status = yes",
            "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
            "image_renderer = auto",
            "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),",

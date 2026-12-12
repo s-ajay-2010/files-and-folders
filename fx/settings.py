@@ -28,6 +28,8 @@ OPTIONS = [
     ("welcome", "Show welcome screen at startup"),
     ("trash", "Delete moves to trash"),
     ("mouse", "Mouse (off: the terminal selects text)"),
+    ("highlight", "Syntax highlighting in previews"),
+    ("git_status", "Git status in the file list"),
     ("image_previews", "Picture previews"),
     ("image_renderer", "Picture renderer"),
     ("pdf_preview", "PDF preview"),
@@ -68,7 +70,7 @@ class Settings(View):
     def option_value(self, key):
         if key == "show_hidden":
             return "[x]" if self.cfg.show_hidden else "[ ]"
-        if key in ("welcome", "image_previews", "trash", "mouse"):
+        if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status"):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
@@ -188,7 +190,7 @@ class Settings(View):
         kind, key = self.row
         if kind == "role":
             self.edit_role(key)
-        elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse"):
+        elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse", "highlight", "git_status"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})

@@ -122,6 +122,16 @@ class UI:
         except curses.error:
             pass
 
+    def put_row(self, y, x, row, maxw):
+        """Draw one preview row: (text, role) or a list of (text, role) segments."""
+        segments = [row] if isinstance(row, tuple) else row
+        used = 0
+        for text, role in segments:
+            if used >= maxw:
+                break
+            self.put(y, x + used, text, self.style(role), maxw=maxw - used)
+            used += len(text)
+
     def bar(self, y, text, role):
         """A full-width row, e.g. a header or status bar."""
         _, w = self.size()

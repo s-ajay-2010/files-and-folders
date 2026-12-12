@@ -17,13 +17,16 @@ import posixpath
 
 from . import fs, graphics, media, pdf, pdfview, player
 from .archives import ArchiveError, MemberCache, is_archive, open_archive
+from . import info as infomod
+from .dirsize import DirSizer
 from .fileops import FileOps
+from .gitstatus import MARKS, GitTracker
 from .navops import NavOps
 from .fs import SORT_MODES, human_size
 from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
 from .pane import Pane
-from .preview import PreviewCache, archive_lines, bytes_preview
+from .preview import PreviewCache, archive_lines, rich_preview
 from .view import View
 
 
@@ -45,6 +48,9 @@ class Explorer(FileOps, NavOps, View):
         self.preview = PreviewCache()
         self.images = ImageLoader()
         self.member_cache = MemberCache()
+        self.git = GitTracker()
+        self.sizer = DirSizer()
+        self.sizes_seen = 0
         self.panes = [Pane(self, start)]
         self.active = 0
         if cfg.warnings:
@@ -72,11 +78,39 @@ class Explorer(FileOps, NavOps, View):
 
     # hooks the panes call; later features (recent folders, folder sizes,
     # git status) fill these in
+    @property
+    def busy(self):
+        """Background work whose result the screen is waiting for."""
+        return self.images.busy or self.jobs.busy or self.git.busy or self.sizer.busy
+
+    def progress(self):
+        """Changes whenever background work delivers a result."""
+        return (self.images.version, self.git.version, self.sizer.finished, len(self.jobs.jobs))
+
     def size_label(self, entry):
-        return "" if entry.is_dir else human_size(entry.size)
+        if not entry.is_dir:
+            return human_size(entry.size)
+        if entry.in_archive:
+            return ""
+        total = self.sizer.size(entry.path, entry.mtime)
+        if total is not None:
+            return human_size(total)
+        return "…" if entry.path in self.sizer.queued else ""
+
+    def repo_status(self, folder):
+        if not self.cfg.git_status:
+            return None
+        return self.git.lookup(folder)
+
+    def git_state(self, entry):
+        if entry.in_archive:
+            return None
+        repo = self.repo_status(os.path.dirname(entry.path))
+        return repo.state_of(entry.path, entry.is_dir) if repo else None
 
     def badge(self, entry):
-        return None
+        state = self.git_state(entry)
+        return MARKS.get(state) if state else None
 
     def read_only(self, what):
         """True (with a message) when inside an archive, where nothing can change."""
@@ -133,6 +167,11 @@ class Explorer(FileOps, NavOps, View):
         """Rows 1..h-1; the shell draws the top bar with the path on row 0."""
         h, w = self.ui.size()
         self.poll_jobs()
+        if self.sizer.finished != self.sizes_seen:  # new folder sizes: re-sort if sorting by size
+            self.sizes_seen = self.sizer.finished
+            for pane in self.panes:
+                if SORT_MODES[pane.sort_mode] == "size":
+                    pane.reload_keep()
         lh = self.list_height()
         lists, preview_x = self.layout()
         for i, x, width in lists:
@@ -144,6 +183,35 @@ class Explorer(FileOps, NavOps, View):
             self.draw_preview(preview_x, w, lh)
         self.draw_status(h, w)
         self.draw_message()
+
+    # ---------- info and sizes ----------
+    def do_dir_sizes(self):
+        folders = [e for e in self.entries if e.is_dir and not e.in_archive]
+        if not folders:
+            self.info("No folders here to measure")
+            return
+        self.sizer.request((e.path, e.mtime) for e in folders)
+        self.info(f"Measuring {len(folders)} folder(s) in the background…")
+
+    def do_info(self):
+        cur = self.current()
+        if not cur:
+            return
+        if cur.is_dir and not cur.in_archive and self.sizer.size(cur.path, cur.mtime) is None:
+            self.sizer.request([(cur.path, cur.mtime)])
+        rows = infomod.describe(self, cur)
+        width = max(len(k) for k, _ in rows) + 2
+        lines = [f"{k.ljust(width)}{v}" for k, v in rows]
+        self.repaint()
+        _, sw = self.ui.size()
+        y, x, h, w = self.ui.centered_box(len(lines) + 4, min(sw - 4, max(48, max(map(len, lines)) + 6)),
+                                          "info", "any key closes")
+        for i, line in enumerate(lines):
+            self.ui.put(y + 2 + i, x + 3, line[:width], self.ui.style("dim"))
+            self.ui.put(y + 2 + i, x + 3 + width, line[width:], self.ui.style("text"), maxw=w - 6 - width)
+        self.ui.scr.refresh()
+        self.ui.read_key()
+        self.ui.invalidate_graphics()
 
     # ---------- mouse ----------
     def handle_mouse(self, m):
@@ -216,10 +284,18 @@ class Explorer(FileOps, NavOps, View):
                      for m in names[:lh]] or [("(empty)", "dim")]
             for row, (text, role) in enumerate(lines):
                 ui.put(1 + row, px, text, ui.style(role), maxw=cols)
-        elif cur.in_archive:
-            key = ("member", cur.path, cur.mtime, lh)
-            self.draw_lines(key, lambda: ImageResult(lines=bytes_preview(cur.head(), cur.size, lh)),
-                            1, px, cols, lh)
+        elif cur.in_archive or (not cur.is_dir and not cur.broken and stat.S_ISREG(cur.mode)):
+            hl = self.cfg.highlight
+            key = ("text", cur.path, cur.mtime, lh, hl, cols >= 78)
+
+            def build():
+                if cur.in_archive:
+                    data = cur.head()
+                else:
+                    with open(cur.path, "rb") as f:
+                        data = f.read(64 * 1024)
+                return ImageResult(lines=rich_preview(data, cur.size, cur.name, lh, hl, cols))
+            self.draw_lines(key, build, 1, px, cols, lh)
         else:
             for row, (text, role) in enumerate(self.preview.get(cur, lh, self.show_hidden)):
                 ui.put(1 + row, px, text, ui.style(role), maxw=cols)
@@ -257,8 +333,8 @@ class Explorer(FileOps, NavOps, View):
             ui.put(y, x, "reading…", ui.style("dim"), maxw=cols)
             return
         lines = result.lines if not result.error else [(f"no preview: {result.error}", "dim")]
-        for row, (text, role) in enumerate(lines[:rows]):
-            ui.put(y + row, x, text, ui.style(role), maxw=cols)
+        for row, line in enumerate(lines[:rows]):
+            ui.put_row(y + row, x, line, cols)
 
     # ---------- pictures ----------
     def picture_mode(self):
@@ -333,7 +409,7 @@ class Explorer(FileOps, NavOps, View):
         ui = self.ui
         while True:
             pic = pics[index]
-            busy = self.images.busy  # before drawing (see Shell.run)
+            busy, before = self.images.busy, self.images.version  # see Shell.run
             ui.begin_frame()
             ui.scr.erase()
             h, w = ui.size()
@@ -341,7 +417,7 @@ class Explorer(FileOps, NavOps, View):
             self.draw_picture(pic, 2, 0, w, h - 3, center=True)
             ui.bar(h - 1, " ←/→ previous / next picture    any other key: back", "status")
             ui.present()
-            busy = busy or self.images.busy
+            busy = busy or self.images.busy or self.images.version != before
             _, name = ui.read_key(150 if busy else None)
             if name in (None, "resize"):
                 continue
@@ -360,7 +436,10 @@ class Explorer(FileOps, NavOps, View):
         if cur:
             perms = stat.filemode(cur.mode) if cur.mode else "?"
             mtime = time.strftime("%Y-%m-%d %H:%M", time.localtime(cur.mtime)) if cur.mtime else ""
-            left = f" {perms}  {mtime}  {'' if cur.is_dir else human_size(cur.size)}"
+            left = f" {perms}  {mtime}  {self.size_label(cur)}"
+        repo = self.repo_status(self.cwd) if not self.loc else None
+        if repo:
+            left = f" ⎇ {repo.branch} " + left
         right = (f"{self.cursor + 1 if self.entries else 0}/{len(self.entries)}"
                  f"  sort:{SORT_MODES[self.sort_mode]}{'↓' if self.sort_reverse else ''}")
         if self.show_hidden:

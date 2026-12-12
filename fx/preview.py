@@ -1,4 +1,7 @@
-"""Preview pane contents: a list of (text, theme role) lines."""
+"""Preview pane contents.
+
+A row is either (text, theme role) or a list of such segments (a "rich"
+line, e.g. highlighted code or a hex dump row)."""
 
 import os
 import stat
@@ -57,6 +60,35 @@ def bytes_preview(data, size, height):
         if len(out) >= height:
             break
     return out or [("(empty file)", "dim")]
+
+
+def hex_lines(data, height, width=16):
+    """A hex dump: offset, bytes in hex, then the printable characters."""
+    out = []
+    for row in range(min(height, (len(data) + width - 1) // width)):
+        chunk = data[row * width:(row + 1) * width]
+        hexes = " ".join(f"{b:02x}" for b in chunk)
+        if width > 8:
+            hexes = hexes[:3 * 8] + " " + hexes[3 * 8:]
+        text = "".join(chr(b) if 32 <= b < 127 else "·" for b in chunk)
+        pad = 3 * width + (1 if width > 8 else 0)
+        out.append([(f"{row * width:08x}  ", "dim"), (hexes.ljust(pad), "text"), (text, "syn_string")])
+    return out
+
+
+def rich_preview(data, size, name, height, highlight=True, cols=80):
+    """Rows for a file's first bytes: hex for binary data, else (highlighted) text."""
+    if b"\x00" in data[:8192]:
+        width = 16 if cols >= 78 else 8
+        return [(f"binary file, {human_size(size)} · first {min(len(data), height * width)} bytes", "dim")] \
+            + hex_lines(data, height - 1, width)
+    text = data.decode("utf-8", errors="replace")
+    if not text:
+        return [("(empty file)", "dim")]
+    if highlight:
+        from .highlight import render
+        return render(text, name, height) or [("(empty file)", "dim")]
+    return [(line.expandtabs(4), "text") for line in text.splitlines()[:height]]
 
 
 def text_lines(text, height, role="text"):

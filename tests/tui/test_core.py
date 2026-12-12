@@ -25,8 +25,8 @@ class CoreTests(TempDirTest):
             fx.press("G")
             self.assertTrue(fx.wait_for("line1"))  # README preview
             fx.press("g", "j", "l")                 # into src/
+            self.assertTrue(fx.wait_line(0, "/src"))
             self.assertTrue(fx.wait_for("main.py"))
-            self.assertIn("/src", fx.line(0))
             fx.press("h")
             self.assertIn("src/", fx.text())
 

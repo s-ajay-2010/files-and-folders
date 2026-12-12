@@ -502,6 +502,7 @@ class ImageLoader:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread = None
+        self.version = 0  # goes up whenever a result lands (see Shell.run)
 
     @property
     def busy(self):
@@ -514,7 +515,8 @@ class ImageLoader:
             if key in self.cache:
                 self.cache.move_to_end(key)
                 return self.cache[key]
-            self.wanted = (key, build)
+            if self.wanted is None or self.wanted[0] != key:  # redraws ask again; keep the job
+                self.wanted = (key, build)
         if self.thread is None:
             self.thread = threading.Thread(target=self._work, daemon=True)
             self.thread.start()
@@ -537,8 +539,9 @@ class ImageLoader:
             except Exception as e:  # never let a bad file kill the worker
                 result = ImageResult(error=f"cannot preview ({e.__class__.__name__}: {e})")
             with self.lock:
+                self.version += 1
                 self.cache[key] = result
                 while len(self.cache) > self.cache_size:
                     self.cache.popitem(last=False)
-                if self.wanted is job:
+                if self.wanted is not None and self.wanted[0] == key:
                     self.wanted = None

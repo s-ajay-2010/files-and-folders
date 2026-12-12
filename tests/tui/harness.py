@@ -129,6 +129,21 @@ class FX:
             self.pump(0.1)
         return text in self.text()
 
+    def expect(self, text, timeout=5.0):
+        """Like wait_for, but fails with a dump of the screen."""
+        if not self.wait_for(text, timeout):
+            raise AssertionError(f"{text!r} never appeared. Screen:\n{self.text()}")
+
+    def wait_line(self, y, text, timeout=5.0):
+        """Pump until line y contains text."""
+        import time as _t
+        end = _t.time() + timeout
+        while _t.time() < end:
+            if text in self.line(y):
+                return True
+            self.pump(0.1)
+        return text in self.line(y)
+
     # ---------- reading ----------
     def lines(self):
         return [line.rstrip() for line in self.screen.display]

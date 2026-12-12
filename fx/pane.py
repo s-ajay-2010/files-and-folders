@@ -68,6 +68,14 @@ class Pane:
                                            SORT_MODES[self.sort_mode], self.sort_reverse)
             if err:
                 self.view.error(err)
+            if SORT_MODES[self.sort_mode] == "size":
+                # folders sort by their contents' size once it's known
+                folders = [e for e in entries if e.is_dir]
+                self.view.sizer.request((e.path, e.mtime) for e in folders)
+                for e in folders:
+                    e.size = self.view.sizer.size(e.path, e.mtime) or 0
+                entries = fs.arrange(entries, True, "", "size", self.sort_reverse)
+            self.view.git.invalidate()
         self.entries = entries
         self.marked &= {e.path for e in entries}
         target = select or self.remember.get(self.location_key())
