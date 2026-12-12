@@ -80,7 +80,31 @@ class MediaInfo:
         return "  ·  ".join(parts)
 
 
+_probe_cache = {}
+_probe_lock = threading.Lock()
+
+
 def probe(path):
+    """Details from ffprobe, remembered per file version (the preview, the
+    picture job, the info popup and the player all ask for them)."""
+    try:
+        st = os.stat(path)
+        key = (path, st.st_size, st.st_mtime_ns)
+    except OSError:
+        key = None
+    with _probe_lock:
+        info = _probe_cache.get(key) if key else None
+    if info is None:
+        info = _probe(path)
+        if key:
+            with _probe_lock:
+                if len(_probe_cache) >= 64:
+                    _probe_cache.pop(next(iter(_probe_cache)))
+                _probe_cache[key] = info
+    return info
+
+
+def _probe(path):
     if not have_ffmpeg():
         raise MediaError("install ffmpeg to preview and play videos")
     try:
@@ -141,27 +165,30 @@ def _tmp():
 
 
 def thumbnail(path, info, long_side):
-    """A PNG of a representative frame (or the album art). Returns its path."""
+    """A picture of a representative frame (or the album art). Returns its path.
+
+    PPM, not PNG: nothing to compress or decompress, which saves ~50 ms."""
     if not info.has_video:
         raise MediaError("no picture (audio only)")
     long_side = max(64, min(int(long_side), 1920))
     st = os.stat(path)
-    png = os.path.join(_tmp(), f"{abs(hash((path, st.st_mtime, long_side)))}.png")
-    if os.path.exists(png):
-        return png
+    out = os.path.join(_tmp(), f"{abs(hash((path, st.st_mtime, long_side)))}.ppm")
+    if os.path.exists(out):
+        return out
     # a frame ~10% in avoids black intros; album art has no time line
     at = [] if info.has_cover or not info.duration else ["-ss", f"{min(info.duration * 0.1, 60):.2f}"]
     scale = f"scale='if(gt(iw,ih),{long_side},-2)':'if(gt(iw,ih),-2,{long_side})'"
-    cmd = (["ffmpeg", "-v", "error", "-y"] + at + ["-i", path, "-map", "0:v:0", "-frames:v", "1",
-           "-vf", scale, png])
+    # one decoder thread: starting a pool of them costs more than one frame takes
+    cmd = (["ffmpeg", "-v", "error", "-y", "-threads", "1"] + at + ["-i", path, "-map", "0:v:0", "-frames:v", "1",
+           "-vf", scale, out])
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         raise MediaError(f"ffmpeg failed ({e.__class__.__name__})")
-    if r.returncode != 0 or not os.path.exists(png):
+    if r.returncode != 0 or not os.path.exists(out):
         msg = r.stderr.decode(errors="replace").strip().splitlines()
         raise MediaError(msg[-1] if msg else "could not read a frame")
-    return png
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -357,12 +384,41 @@ def _encode_sixel(raw, w, h):
     return sixel_indexed(raw[:w * h], palette, w, h)
 
 
+def _warm():
+    """Runs in a worker process: load what encoding needs before the first frame."""
+    from . import graphics  # noqa: F401
+    import numpy  # noqa: F401
+
+
+_numpy = None
+
+
 def sixel_video_possible():
-    try:
-        import numpy  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    """numpy is installed (found without importing it: that takes ~0.1 s)."""
+    global _numpy
+    if _numpy is None:
+        import importlib.util
+        _numpy = importlib.util.find_spec("numpy") is not None
+    return _numpy
+
+
+_shared_pool = None
+
+
+def shared_sixel_pool():
+    """The session's sixel encoders, started on first use and kept until fx
+    exits, so playing a video doesn't wait for processes to start. Showing a
+    video's preview calls this too, to have them ready before Enter."""
+    global _shared_pool
+    pool = _shared_pool
+    if pool is None or pool.broken():
+        if pool is not None:
+            pool.close()
+        else:
+            atexit.register(lambda: _shared_pool and _shared_pool.close())
+        pool = _shared_pool = SixelPool()
+        pool.warm()
+    return pool
 
 
 class SixelPool:
@@ -376,6 +432,15 @@ class SixelPool:
         # spawn, not fork: fx has threads running, and forking those is unsafe
         self.executor = concurrent.futures.ProcessPoolExecutor(
             self.workers, mp_context=multiprocessing.get_context("spawn"))
+
+    def warm(self):
+        """Start every worker now (the executor would start them one by one,
+        as frames arrive) and load numpy in each."""
+        for _ in range(self.workers):
+            self.executor.submit(_warm)
+
+    def broken(self):
+        return bool(getattr(self.executor, "_broken", False))
 
     def encode(self, raw, w, h):
         return self.executor.submit(_encode_sixel, raw, w, h)

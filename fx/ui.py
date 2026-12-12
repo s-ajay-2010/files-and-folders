@@ -2,6 +2,8 @@
 
 import curses
 import os
+import select
+import sys
 import time
 
 from .graphics import KITTY_DELETE_ALL, KITTY_FREE_ALL
@@ -42,6 +44,37 @@ class UI:
         self.shown = []           # (key, rect, mode) currently on the terminal
         self.graphics_dirty = False
         self.kitty_ids = {}       # picture key -> kitty image id already sent
+        # background work writes here when it finishes, so a waiting read_key
+        # returns at once instead of at its next timeout
+        self.wake_r, self.wake_w = os.pipe()
+        os.set_blocking(self.wake_r, False)
+        os.set_blocking(self.wake_w, False)
+
+    def wake(self):
+        """Safe from any thread: end a timed read_key now (a result is ready)."""
+        try:
+            os.write(self.wake_w, b"!")
+        except OSError:  # the pipe is full: a wake-up is already pending
+            pass
+
+    def _woken(self, left_ms):
+        """Wait up to left_ms for a key or a wake(). True if woken (nothing typed)."""
+        wake_r = getattr(self, "wake_r", None)
+        if wake_r is None:
+            return False
+        try:
+            fd = sys.stdin.fileno()
+            ready = select.select([fd, wake_r], [], [], left_ms / 1000)[0]
+        except (OSError, ValueError):
+            return False
+        if wake_r in ready:
+            try:
+                while os.read(wake_r, 512):
+                    pass
+            except OSError:
+                pass
+            return fd not in ready
+        return False
 
     # ---------- frames and pictures ----------
     def begin_frame(self):
@@ -211,20 +244,21 @@ class UI:
         deadline = None if timeout_ms is None else time.monotonic() + timeout_ms / 1000
         while True:
             if deadline is None:
-                self.scr.timeout(-1)
+                raw = self._getch(-1)
+                if raw is None:
+                    continue
             else:
                 left = int((deadline - time.monotonic()) * 1000)
                 if left <= 0:
                     return None, None
-                self.scr.timeout(left)
-            try:
-                raw = self.scr.get_wch()
-            except curses.error:
-                if deadline is not None:
-                    return None, None
-                continue
-            finally:
-                self.scr.timeout(-1)
+                # keys ncurses already holds come first; then wait for a key or a wake-up
+                raw = self._getch(0)
+                if raw is None:
+                    if self._woken(left):
+                        return None, None
+                    raw = self._getch(max(1, int((deadline - time.monotonic()) * 1000)))
+                    if raw is None:
+                        continue  # the deadline check above ends the wait
             name = key_name(raw)
             if name == "resize":
                 curses.update_lines_cols()

@@ -59,8 +59,8 @@ class Player:
         self.ended = False
         if self.video:
             mode = self.mode()
-            if mode == "sixel" and self.pool is None:
-                self.pool = media.SixelPool()
+            if mode == "sixel":
+                self.pool = media.shared_sixel_pool()
             self.reader = media.FrameReader(self.path, t, *self.frame_size(), self.fps(),
                                             fmt={"iterm": "jpeg", "sixel": "sixel"}.get(mode, "rgb"),
                                             pool=self.pool)
@@ -228,9 +228,7 @@ class Player:
                 if not self.handle(name):
                     return
         finally:
-            self.stop_streams()
-            if self.pool is not None:
-                self.pool.close()
+            self.stop_streams()  # the sixel pool stays up for the next video
             if self.kitty_shown is not None:
                 self.ui.write_raw(graphics.KITTY_DELETE_ALL)
             if self.shm:  # kitty deletes frames it reads; clear any it didn't

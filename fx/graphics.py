@@ -131,8 +131,10 @@ def _palette(rgb, w, h):
     """Reduce to <= 255 colours. Returns (indices bytes, [(r, g, b), ...])."""
     try:
         from PIL import Image
-        img = Image.frombytes("RGB", (w, h), rgb).quantize(255, dither=Image.Dither.FLOYDSTEINBERG
-                                                           if hasattr(Image, "Dither") else 3)
+        # fast octree: ~10x quicker than Pillow's default median cut, and closer
+        img = Image.frombytes("RGB", (w, h), rgb).quantize(
+            255, method=Image.Quantize.FASTOCTREE if hasattr(Image, "Quantize") else 2,
+            dither=Image.Dither.FLOYDSTEINBERG if hasattr(Image, "Dither") else 3)
         pal = img.getpalette()[:3 * 256]
         return img.tobytes(), [tuple(pal[i:i + 3]) for i in range(0, len(pal), 3)]
     except ImportError:
@@ -152,6 +154,10 @@ def _palette(rgb, w, h):
 
 def sixel_encode(rgb, w, h):
     indices, palette = _palette(rgb, w, h)
+    try:
+        return sixel_indexed(indices, palette, w, h)  # with numpy: ~10x faster
+    except ImportError:
+        pass
     out = [b'\x1bP0;1;0q"1;1;%d;%d' % (w, h)]
     for i, (r, g, b) in enumerate(palette):
         out.append(b"#%d;2;%d;%d;%d" % (i, r * 100 // 255, g * 100 // 255, b * 100 // 255))

@@ -134,5 +134,36 @@ class SixelVideoTests(unittest.TestCase):
                 self.assertNotIn(None, pixels)
 
 
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class ProbeAndThumbnailTests(unittest.TestCase):
+    def make_clip(self, tmp, name="clip.mp4", size="64x36"):
+        clip = os.path.join(tmp, name)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"testsrc=size={size}:rate=10:duration=1", "-pix_fmt", "yuv420p", clip],
+                       check=True)
+        return clip
+
+    def test_probe_is_cached_until_the_file_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = self.make_clip(tmp)
+            first = media.probe(clip)
+            self.assertIs(media.probe(clip), first)
+            self.make_clip(tmp, size="80x48")  # rewritten: new size and time
+            st = os.stat(clip)
+            os.utime(clip, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+            again = media.probe(clip)
+            self.assertIsNot(again, first)
+            self.assertEqual((again.width, again.height), (80, 48))
+
+    def test_thumbnail_decodes(self):
+        from fx import images
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = self.make_clip(tmp)
+            pic = media.thumbnail(clip, media.probe(clip), 64)
+            rgb, w, h, orig, fmt = images.decode(pic, images.Target(64, 64))[:5]
+            self.assertEqual(orig, (64, 36))
+            self.assertEqual(len(rgb), w * h * 3)
+
+
 if __name__ == "__main__":
     unittest.main()

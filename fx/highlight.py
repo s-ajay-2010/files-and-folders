@@ -99,8 +99,18 @@ def split_lines(segments, height):
 # Pygments
 # ---------------------------------------------------------------------------
 
+_ROLES = {}  # token type -> role; a file has ~10,000 tokens but only a few dozen types
+
+
 def _role(ttype):
     """Map a Pygments token type to a theme role."""
+    role = _ROLES.get(ttype)
+    if role is None:
+        role = _ROLES[ttype] = _find_role(ttype)
+    return role
+
+
+def _find_role(ttype):
     from pygments import token as T
     if ttype in T.Comment:
         return "syn_comment"

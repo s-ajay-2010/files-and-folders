@@ -54,6 +54,7 @@ class Explorer(FileOps, NavOps, View):
         self.init_navops()
         self.preview = PreviewCache()
         self.images = ImageLoader()
+        self.images.on_result = ui.wake
         self.member_cache = MemberCache()
         self.dircache = fs.DirCache()
         self.rendered = cfg.render_previews  # Markdown/JSON/CSV rendered (True) or raw
@@ -474,6 +475,9 @@ class Explorer(FileOps, NavOps, View):
             self.ui.put(y, x, "reading…", self.ui.style("dim"), maxw=cols)
             return
         mi = info.payload
+        if (mi and mi.has_video and not mi.has_cover and self.picture_mode() == "sixel"
+                and media.sixel_video_possible()):
+            media.shared_sixel_pool()  # get the video encoders going before Enter is pressed
         if mi and mi.has_video and self.cfg.image_previews and self.picture_mode():
             self.draw_picture(entry, y, x, cols, rows, source=("media",))
             return

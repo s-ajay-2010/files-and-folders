@@ -503,6 +503,7 @@ class ImageLoader:
         self.wake = threading.Event()
         self.thread = None
         self.version = 0  # goes up whenever a result lands (see Shell.run)
+        self.on_result = None  # called (on the worker thread) after each result
 
     @property
     def busy(self):
@@ -545,3 +546,5 @@ class ImageLoader:
                     self.cache.popitem(last=False)
                 if self.wanted is not None and self.wanted[0] == key:
                     self.wanted = None
+            if self.on_result:
+                self.on_result()
