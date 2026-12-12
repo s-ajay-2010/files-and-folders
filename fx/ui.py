@@ -205,12 +205,22 @@ class UI:
 
         With timeout_ms, returns (None, None) if no key arrives in time
         (used to redraw while a picture loads)."""
+        # A deadline, not a fresh timeout per event: input that gets skipped below
+        # (mouse movement nobody asked for) must not postpone the caller, or a
+        # moving mouse would freeze video playback and animations.
+        deadline = None if timeout_ms is None else time.monotonic() + timeout_ms / 1000
         while True:
-            self.scr.timeout(-1 if timeout_ms is None else timeout_ms)
+            if deadline is None:
+                self.scr.timeout(-1)
+            else:
+                left = int((deadline - time.monotonic()) * 1000)
+                if left <= 0:
+                    return None, None
+                self.scr.timeout(left)
             try:
                 raw = self.scr.get_wch()
             except curses.error:
-                if timeout_ms is not None:
+                if deadline is not None:
                     return None, None
                 continue
             finally:
