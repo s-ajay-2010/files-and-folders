@@ -41,6 +41,8 @@ def main(argv=None):
     os.environ.setdefault("ESCDELAY", "25")  # make Esc respond quickly
 
     def run(scr):
+        if cfg.first_run:
+            cfg.first_run_defaults()  # start from your shell's setup (fish, caelestia)
         painter = Painter()
         painter.apply(cfg.theme, cfg.themes[cfg.theme])
         ui = UI(scr, painter, caps)

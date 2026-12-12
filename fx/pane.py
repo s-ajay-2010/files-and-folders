@@ -219,12 +219,12 @@ class Pane:
                 break
             e = self.entries[i]
             mark = "*" if e.path in self.marked else " "
-            name = e.name + ("/" if e.is_dir else "") + ("@" if e.is_link and not e.is_dir else "")
+            name = self.view.icon(e) + e.name + ("/" if e.is_dir else "") + ("@" if e.is_link and not e.is_dir else "")
             size = self.view.size_label(e)
             avail = width - 3 - len(size) - 1
             if len(name) > avail:
                 name = name[:max(1, avail - 1)] + "…"
-            attr = ui.style(self.entry_role(e))
+            attr = self.view.entry_attr(e, self.entry_role(e))
             badge = self.view.badge(e)
             if i == self.cursor:
                 line = f"{mark} {name.ljust(avail)} {size}"

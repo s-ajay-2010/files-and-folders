@@ -88,6 +88,27 @@ class Explorer(FileOps, NavOps, View):
         """Changes whenever background work delivers a result."""
         return (self.images.version, self.git.version, self.sizer.finished, len(self.jobs.jobs))
 
+    def icon(self, entry):
+        """A Nerd Font icon and a space, when icons are on (like eza --icons)."""
+        if not self.cfg.icons_on:
+            return ""
+        from .icons import icon_for
+        return icon_for(entry) + " "
+
+    def entry_attr(self, entry, role):
+        """How to draw an entry's name: LS_COLORS when set (and on), else the theme."""
+        base = self.ui.style(role)
+        if role == "marked" or not self.cfg.ls_colors or entry.in_archive and not entry.is_dir:
+            return base
+        colours = self.__dict__.get("_ls_colours")
+        if colours is None:
+            colours = self._ls_colours = self.cfg.shell.ls_colors()
+        if not colours:
+            return base
+        from .fishenv import ls_colour_for
+        spec = ls_colour_for(colours, entry)
+        return self.ui.painter.spec_attr(spec, base) if spec else base
+
     def size_label(self, entry):
         if not entry.is_dir:
             return human_size(entry.size)

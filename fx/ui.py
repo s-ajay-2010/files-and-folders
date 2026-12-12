@@ -12,6 +12,13 @@ from .termcaps import TermCaps
 WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0x200000)
 
 
+def _private_use(c):
+    """Nerd Font icons live in Unicode's private-use areas: visible glyphs, not
+    control characters, so they may be drawn."""
+    o = ord(c)
+    return 0xE000 <= o <= 0xF8FF or o >= 0xF0000
+
+
 class Mouse:
     __slots__ = ("x", "y", "kind")
 
@@ -116,7 +123,7 @@ class UI:
             limit = min(limit, w - x - 1)  # writing the last cell can error
         if limit <= 0:
             return
-        s = "".join(c if c.isprintable() else "?" for c in s)[:limit]
+        s = "".join(c if c.isprintable() or _private_use(c) else "?" for c in s)[:limit]
         try:
             self.scr.addstr(y, x, s, attr)
         except curses.error:

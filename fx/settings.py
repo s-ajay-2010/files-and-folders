@@ -29,6 +29,9 @@ OPTIONS = [
     ("trash", "Delete moves to trash"),
     ("mouse", "Mouse (off: the terminal selects text)"),
     ("highlight", "Syntax highlighting in previews"),
+    ("icons", "File icons (Nerd Font, like eza)"),
+    ("ls_colors", "File colours from LS_COLORS"),
+    ("zoxide", "Share visited folders with zoxide"),
     ("git_status", "Git status in the file list"),
     ("image_previews", "Picture previews"),
     ("image_renderer", "Picture renderer"),
@@ -70,7 +73,10 @@ class Settings(View):
     def option_value(self, key):
         if key == "show_hidden":
             return "[x]" if self.cfg.show_hidden else "[ ]"
-        if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status"):
+        if key == "icons":
+            note = "" if self.cfg.icons != "auto" else (" → on" if self.cfg.icons_on else " → off")
+            return f"{self.cfg.icons}{note} ▸"
+        if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status", "ls_colors", "zoxide"):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
@@ -190,7 +196,18 @@ class Settings(View):
         kind, key = self.row
         if kind == "role":
             self.edit_role(key)
-        elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse", "highlight", "git_status"):
+        elif key == "icons":
+            order = ["auto", "yes", "no"]
+            value = order[(order.index(self.cfg.icons) + 1) % 3]
+            try:
+                self.cfg.save_options(icons=value)
+            except OSError as e:
+                self.error(f"Not saved: {e.strerror}")
+                return
+            self.info(f"Icons: {self.option_value('icons').rstrip(' ▸')}"
+                      + (" (auto: on when your shell uses eza/lsd icons)" if value == "auto" else ""))
+        elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse", "highlight", "git_status",
+                     "ls_colors", "zoxide"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})

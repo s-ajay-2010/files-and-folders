@@ -74,6 +74,9 @@ Bookmark this folder
 .TP
 \fB\&'\fR  (classic: Ctrl\-B)
 Bookmarks and recent folders
+.TP
+\fBZ\fR  (classic: Z)
+Jump with zoxide (folders you use most)
 .SS View
 .TP
 \fB/\fR  (classic: /, Ctrl\-F)
@@ -96,6 +99,18 @@ Next colour theme
 .TP
 \fBT\fR  (classic: F12)
 Choose a colour theme
+.TP
+\fBi\fR  (classic: i)
+Details about the selected item
+.TP
+\fBU\fR  (classic: U)
+Calculate folder sizes
+.TP
+\fBw\fR  (classic: Ctrl\-W)
+Switch pane (opens a second pane)
+.TP
+\fBW\fR  (classic: Ctrl\-X)
+One pane / two panes
 .SS Files
 .TP
 \fBSpace\fR  (classic: Ins, Space)
@@ -143,19 +158,6 @@ Open with system default app
 .TP
 \fB!\fR  (classic: Ctrl\-O)
 Run a shell in this directory
-.SS View
-.TP
-\fBi\fR  (classic: i)
-Details about the selected item
-.TP
-\fBU\fR  (classic: U)
-Calculate folder sizes
-.TP
-\fBw\fR  (classic: Ctrl\-W)
-Switch pane (opens a second pane)
-.TP
-\fBW\fR  (classic: Ctrl\-X)
-One pane / two panes
 .SS fx
 .TP
 \fBTab\fR  (classic: Tab)
@@ -195,9 +197,17 @@ Editor for files and bulk rename.
 .TP
 .B COLORTERM
 truecolor or 24bit enables 24\-bit colour pictures and video.
+.TP
+.B LS_COLORS
+File name colours by type and extension (option ls_colors).
 .SH OPTIONAL PROGRAMS
 Pillow or ImageMagick (more picture formats), Pygments (highlighting), Poppler (PDF text and pages),
-FFmpeg (video and audio), ripgrep (fast search inside files), 7z (7z, rar, iso), git (status marks).
+FFmpeg (video and audio), ripgrep (fast search inside files), 7z (7z, rar, iso), git (status marks),
+zoxide (jumps; fx shares visited folders), a Nerd Font (file icons).
+.PP
+fx also reads fish's universal variables: fish_color_* and fish_pager_color_* become the
+\fBfish\fR theme, and vi key bindings pick the vim keymap on first run. When caelestia is
+installed, the \fBcaelestia\fR theme follows its colour scheme through the terminal palette.
 fx works without them, with fewer formats.
 .SH SEE ALSO
 The README in the source tree.

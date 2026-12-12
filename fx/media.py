@@ -16,7 +16,7 @@ from collections import deque
 from .errors import PreviewError
 
 VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv", ".mpg", ".mpeg",
-              ".ts", ".m2ts", ".mts", ".3gp", ".ogv", ".vob", ".divx", ".asf"}
+              ".m2ts", ".mts", ".3gp", ".ogv", ".vob", ".divx", ".asf"}
 AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".wma", ".aiff",
               ".aif", ".alac", ".ape", ".mka", ".wv", ".mid", ".midi"}
 

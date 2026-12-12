@@ -89,6 +89,19 @@ BUILTIN_THEMES = {
     },
 }
 
+# Offered only when caelestia is installed: it writes its Material colours into
+# the terminal palette, primary/secondary/tertiary in slots 16/17/18, so this
+# theme follows scheme changes live. File kinds use eza's ANSI conventions.
+CAELESTIA_THEME = {
+    "header": "bold 16 on black", "tab": "17 on black", "tab_active": "bold black on 16",
+    "status": "17 on black", "text": "default", "dir": "bold blue", "exec": "bold green",
+    "link": "cyan", "broken": "red", "marked": "bold 18", "cursor": "bold black on 17",
+    "dim": "bright-black", "border": "black", "message": "default", "error": "bold red",
+    "syn_keyword": "bold 16", "syn_string": "18", "syn_comment": "bright-black",
+    "syn_number": "cyan", "syn_func": "blue", "syn_type": "17", "git_modified": "18",
+    "git_new": "green", "git_ignored": "bright-black",
+}
+
 COLOR_NAMES = {"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4,
                "magenta": 5, "cyan": 6, "white": 7}
 ATTR_NAMES = {"bold": curses.A_BOLD, "dim": curses.A_DIM,
@@ -212,6 +225,7 @@ class Painter:
     pool never goes past 255."""
 
     POOL_START = len(ROLES) + 1
+    STYLE_SLOTS = 24  # pairs after the roles kept for styles by spec (LS_COLORS)
     MAX_PAIR = 255
 
     def __init__(self):
@@ -253,12 +267,12 @@ class Painter:
     def pool_capacity(self):
         if not self.has_color:
             return 0
-        return max(0, min(curses.COLOR_PAIRS - 1, self.MAX_PAIR) - self.POOL_START + 1)
+        return max(0, min(curses.COLOR_PAIRS - 1, self.MAX_PAIR) - self.POOL_START - self.STYLE_SLOTS + 1)
 
     def _alloc(self, fg, bg):
         if len(self.pool) >= self.pool_capacity:
             return None
-        pair = self.POOL_START + len(self.pool)
+        pair = self.POOL_START + self.STYLE_SLOTS + len(self.pool)
         try:
             curses.init_pair(pair, fg, bg)
         except curses.error:
@@ -312,6 +326,32 @@ class Painter:
 
     def image_attr(self, fg, bg):
         return self.pool.get((fg, bg), 0)
+
+    def spec_attr(self, spec, fallback=0):
+        """Attribute for a style string (e.g. from LS_COLORS), with its own small
+        set of colour pairs so pictures recycling the shared pool can't disturb it."""
+        cache = self.__dict__.setdefault("spec_cache", {})
+        if spec in cache:
+            return cache[spec]
+        try:
+            s = StyleSpec.parse(spec)
+        except ValueError:
+            return fallback
+        attr = s.attr_mask
+        if s.has_color and self.has_color:
+            used = sum(1 for v in cache.values() if v & curses.A_COLOR)
+            if used >= self.STYLE_SLOTS or self.POOL_START + used >= curses.COLOR_PAIRS:
+                return fallback
+            pair = self.POOL_START + used
+            fg = s.fg % 8 if s.fg >= self.colors else s.fg
+            bg = s.bg % 8 if s.bg >= self.colors else s.bg
+            try:
+                curses.init_pair(pair, fg, bg)
+                attr |= curses.color_pair(pair)
+            except curses.error:
+                return fallback
+        cache[spec] = attr
+        return attr
 
     def style(self, role):
         return self.styles.get(role, (0, False))[0]

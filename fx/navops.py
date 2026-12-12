@@ -2,6 +2,8 @@
 recent folders and back / forward. Explorer inherits this mixin."""
 
 import os
+import shutil
+import subprocess
 
 from . import finder
 from .bookmarks import Bookmarks
@@ -19,6 +21,43 @@ class NavOps:
 
     def visited(self, path):
         self.bookmarks.visit(path)
+        if self.cfg.zoxide and shutil.which("zoxide"):
+            # tell zoxide, so `cd` in fish ranks folders you browse in fx too
+            try:
+                subprocess.Popen(["zoxide", "add", "--", path], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError:
+                pass
+
+    # ---------- zoxide ----------
+    def do_jump(self):
+        """Jump like zoxide's `cd words`: the best-ranked folder matching the words.
+        Pressing the key again right away lists the other matches."""
+        if not shutil.which("zoxide"):
+            self.error("zoxide isn't installed")
+            return
+        query = self.ui.prompt("zoxide: ")
+        if not query or not query.strip():
+            return
+        try:
+            out = subprocess.run(["zoxide", "query", "--list", "--exclude", self.cwd, "--", *query.split()],
+                                 capture_output=True, text=True, timeout=5).stdout.splitlines()
+        except (OSError, subprocess.SubprocessError) as e:
+            self.error(f"zoxide failed: {e}")
+            return
+        folders = [p for p in out if os.path.isdir(p)]
+        if not folders:
+            self.info(f"zoxide knows no folder matching {query!r}")
+            return
+        if len(folders) == 1 or not query.endswith(" "):
+            self.jump(folders[0])
+            if len(folders) > 1:
+                self.info(f"Jumped to {_short(folders[0])} · end the words with a space to choose "
+                          f"from {len(folders)} matches")
+            return
+        i = self.ui.popup_list("zoxide matches", [_short(p) for p in folders[:30]], 0, redraw=self.repaint)
+        if i is not None:
+            self.jump(folders[i])
 
     def jump(self, path):
         if not os.path.isdir(path):

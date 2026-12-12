@@ -82,6 +82,21 @@ Bulk rename refuses a list with a different number of lines, duplicate names, or
 
 The finder skips `.git`, `node_modules`, `__pycache__`, virtualenvs and build folders, and hidden files unless they're shown. It indexes up to 200,000 entries. Bookmarks and recent folders are kept in `~/.local/state/fx/state.json`.
 
+## Fitting in with your shell
+
+fx picks up your shell setup where it can:
+
+| From | What fx does with it |
+|---|---|
+| fish `fish_color_*`, `fish_pager_color_*` (universal variables, e.g. from `fish_config theme save`) | a **fish** theme with those colours: command colour for executables and code, quote colour for strings, the pager's selection colour for the cursor, and so on |
+| fish vi key bindings (`fish_key_bindings`, or `fish_vi_key_bindings` / `fish_hybrid_key_bindings` in `config.fish`) | the vim keymap is preselected on first run |
+| `eza --icons` / `exa --icons` / `lsd` in your fish config | **Nerd Font icons** in the file list (`icons = auto`); force with `icons = yes` / `no` |
+| caelestia (`~/.local/state/caelestia/scheme.json`) | a **caelestia** theme: Material primary, secondary and tertiary from the terminal palette (slots 16–18), so fx changes with your wallpaper scheme; file kinds use the same ANSI colours as eza. Preselected on first run |
+| zoxide | `Z` jumps like `cd words` (end the words with a space to pick from all matches), and folders you open in fx are added to zoxide (`zoxide = no` turns that off) |
+| `LS_COLORS` | file names coloured by type and extension, like `ls` (`ls_colors = no` to use the theme instead) |
+
+The `default` theme also follows any terminal palette, because it only uses the 16 standard colours.
+
 ## Two panes and the mouse
 
 `W` (classic `Ctrl-X`) shows two folders side by side, and `w` (`Ctrl-W`) switches between them. To copy across, copy (`y`) in one pane, switch, and paste (`p`). Paste always goes into the active pane.
@@ -329,6 +344,8 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/gitstatus.py` | git status read in the background |
 | `fx/dirsize.py` | folder sizes added up in the background |
 | `fx/info.py` | the details shown by the info popup |
+| `fx/fishenv.py` | reads fish's variables and config, caelestia, zoxide and LS_COLORS (no curses) |
+| `fx/icons.py` | Nerd Font icons by file name and extension |
 | `fx/keyeditor.py` | Help tab: shortcut list and key editor (also used by the welcome screen) |
 | `fx/settings.py` | Settings tab: options and the colour list |
 | `fx/colors.py` | palette picker and colour editor popups |
@@ -364,14 +381,8 @@ python -m unittest discover -s tests -t .
 
 ## cd into the last directory on quit (fish)
 
-```fish
-function fx
-    set -l tmp (mktemp)
-    ~/files-and-folders/bin/fx --choosedir $tmp $argv
-    set -l dir (cat $tmp)
-    rm -f $tmp
-    test -d "$dir"; and cd $dir
-end
+```sh
+cp extras/fx.fish ~/.config/fish/functions/
 ```
 
-Save this as `~/.config/fish/functions/fx.fish`.
+With that function, `fx` in fish runs the explorer, and when you quit, your shell `cd`s to the folder you were in. It uses your own `cd`, so with `zoxide init fish --cmd cd` zoxide learns that folder too. The function runs an installed `fx` when there is one, or this repo's `bin/fx` otherwise.

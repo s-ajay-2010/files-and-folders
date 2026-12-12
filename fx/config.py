@@ -10,7 +10,8 @@ import re
 
 from . import ini
 from .keys import ACTIONS, ACTION_NAMES, NAMED_KEYS, PRESETS, Keymap, normalize_key
-from .themes import BUILTIN_THEMES, ROLES, parse_style
+from .fishenv import ShellEnv, fish_theme
+from .themes import BUILTIN_THEMES, CAELESTIA_THEME, ROLES, parse_style
 
 KEYMAP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,40}")
 
@@ -44,6 +45,12 @@ class Config:
         self.trash = self._bool(opts, "trash", True)
         self.mouse = self._bool(opts, "mouse", True)
         self.highlight = self._bool(opts, "highlight", True)
+        self.icons = opts.get("icons", "auto").strip()
+        if self.icons not in ("auto", "yes", "no"):
+            self.warnings.append("config: icons must be auto, yes or no")
+            self.icons = "auto"
+        self.ls_colors = self._bool(opts, "ls_colors", True)
+        self.zoxide = self._bool(opts, "zoxide", True)
         self.git_status = self._bool(opts, "git_status", True)
         self.pdf_preview = opts.get("pdf_preview", "auto").strip()
         if self.pdf_preview not in ("auto", "page", "text"):
@@ -55,6 +62,7 @@ class Config:
             self.image_renderer = "auto"
 
         self.themes = {k: dict(v) for k, v in BUILTIN_THEMES.items()}
+        self.add_shell_themes()
         self.theme_parents = {}  # custom theme -> the theme it inherits from
         for section in cp.sections():
             if section.startswith("theme:"):
@@ -118,9 +126,39 @@ class Config:
         return result
 
     # ---------- themes ----------
+    @property
+    def shell(self):
+        """What fx learned from the shell setup (fish, caelestia, zoxide, LS_COLORS)."""
+        if "_shell" not in self.__dict__:
+            self._shell = ShellEnv()
+        return self._shell
+
+    def add_shell_themes(self):
+        """Themes that come from your setup rather than from fx."""
+        if self.shell.has_caelestia:
+            self.themes["caelestia"] = dict(CAELESTIA_THEME)
+        colours = self.shell.colours()
+        if colours:
+            base = CAELESTIA_THEME if self.shell.has_caelestia else BUILTIN_THEMES["default"]
+            self.themes["fish"] = fish_theme(colours, base)
+
+    @property
+    def icons_on(self):
+        return self.icons == "yes" or (self.icons == "auto" and self.shell.uses_icons())
+
+    def first_run_defaults(self):
+        """Choices the welcome screen starts from: your shell's, when it has them."""
+        if self.shell.vi_mode():
+            self.keymap_name = "vim"
+            self.keymap = self.load_keymap("vim")
+        if "fish" in self.themes:
+            self.theme = "fish"
+        elif "caelestia" in self.themes:
+            self.theme = "caelestia"
+
     @staticmethod
     def is_builtin_theme(name):
-        return name in BUILTIN_THEMES
+        return name in BUILTIN_THEMES or name in ("caelestia", "fish")
 
     def theme_parent(self, name):
         """The theme a theme's colours are compared against when saving."""
@@ -227,6 +265,12 @@ def default_config_text():
            "highlight = yes",
            "; show git status marks in the file list and the branch in the status bar",
            "git_status = yes",
+           "; Nerd Font file icons: auto (on when fish uses eza/lsd --icons), yes or no",
+           "icons = auto",
+           "; colour file names using LS_COLORS when it is set",
+           "ls_colors = yes",
+           "; tell zoxide about folders you visit in fx (Z jumps with zoxide)",
+           "zoxide = yes",
            "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",
            "image_renderer = auto",
            "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),",
