@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from tests.helpers import TempDirTest, make_tree
-from fx import fs, highlight
+from fx import fs, graphics, highlight, search
 
 
 class DirCacheTests(TempDirTest):
@@ -97,6 +97,62 @@ class LexerCacheTests(unittest.TestCase):
             highlight.render("all:\n\techo\n", "Makefile", 5)
         self.assertEqual(lookup.call_count, 2)  # .py once, Makefile once
         self.assertEqual([[r for _, r in line] for line in a], [[r for _, r in line] for line in b])
+
+
+class LazyEntryTests(TempDirTest):
+    def test_lazy_fields_match_lstat(self):
+        self.write("a.txt", "hello")
+        os.mkdir(self.path("sub"))
+        os.symlink("a.txt", self.path("link"))
+        os.symlink("missing", self.path("dangling"))
+        os.symlink("sub", self.path("dirlink"))
+        entries = {e.name: e for e in fs.read_dir(self.tmp)[0]}
+        for name in ("a.txt", "sub"):
+            st = os.lstat(self.path(name))
+            e = entries[name]
+            self.assertEqual((e.size, e.mtime, e.mode, e.broken), (st.st_size, st.st_mtime, st.st_mode, False))
+        self.assertTrue(entries["sub"].is_dir)
+        self.assertFalse(entries["a.txt"].is_dir)
+        self.assertTrue(entries["link"].is_link)
+        self.assertEqual(entries["link"].size, 5)            # a link reports what it points to
+        self.assertTrue(entries["dangling"].broken)
+        self.assertTrue(entries["dirlink"].is_dir and entries["dirlink"].is_link)
+
+    def test_file_removed_after_listing(self):
+        self.write("gone.txt", "x")
+        e = next(e for e in fs.read_dir(self.tmp)[0] if e.name == "gone.txt")
+        os.remove(self.path("gone.txt"))
+        self.assertEqual((e.size, e.mtime, e.broken), (0, 0, True))
+
+    def test_size_can_be_set(self):  # folder sizes, once measured
+        os.mkdir(self.path("d"))
+        e = fs.read_dir(self.tmp)[0][0]
+        e.size = 1234
+        self.assertEqual(e.size, 1234)
+
+
+class FastPathsMatchTests(unittest.TestCase):
+    def test_quadrants_numpy_matches_python(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy not installed")
+        import random
+        rnd = random.Random(5)
+        for w, h in ((8, 6), (33, 17), (64, 40)):
+            rgb = bytes(rnd.randrange(0, 256, 16) for _ in range(w * h * 3))  # coarse: many ties
+            self.assertEqual(graphics._quadrant_lines_np(rgb, w, h), graphics._quadrant_lines_py(rgb, w, h))
+
+    def test_rank_matches_score(self):
+        import random
+        rnd = random.Random(7)
+        parts = ["src", "lib", "Docs", "my-file", "a_b", "x.y", "ZZ", "readme.md", "e", "usr", "bin"]
+        paths = ["/".join(rnd.choice(parts) for _ in range(rnd.randrange(1, 5))) for _ in range(3000)]
+        for q in ("e", "src", "Rd", "a-b", "usr/bin", "zz.", "q]^"):
+            expect = [(search.score(q, p), p) for p in paths if search.pattern(q).search(p)]
+            expect = [(sc, p) for sc, p in expect if sc is not None]
+            expect.sort(key=lambda sp: -sp[0])
+            self.assertEqual(search.rank(q, paths, limit=10 ** 9)[0], expect, q)
 
 
 if __name__ == "__main__":
