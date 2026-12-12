@@ -94,5 +94,43 @@ class JobTests(TempDirTest):
             self.assertEqual(open(os.path.join(out, "src", "README.md")).read(), "line1\nline2\n")
 
 
+
+class BulkRenameTests(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        for n in ("a.txt", "b.txt", "c.txt"):
+            self.write(n, n)
+
+    def test_swap(self):
+        from fx import bulkrename as B
+        pairs = B.plan(self.tmp, ["a.txt", "b.txt"], ["b.txt", "a.txt"])
+        B.apply(self.tmp, pairs)
+        self.assertEqual(open(self.path("a.txt")).read(), "b.txt")
+        self.assertEqual(open(self.path("b.txt")).read(), "a.txt")
+
+    def test_rejects_bad_plans(self):
+        from fx import bulkrename as B
+        with self.assertRaises(B.BulkRenameError):
+            B.plan(self.tmp, ["a.txt", "b.txt"], ["x.txt"])            # line count
+        with self.assertRaises(B.BulkRenameError):
+            B.plan(self.tmp, ["a.txt", "b.txt"], ["x.txt", "x.txt"])   # duplicate
+        with self.assertRaises(B.BulkRenameError):
+            B.plan(self.tmp, ["a.txt"], ["c.txt"])                     # collides with c.txt
+        with self.assertRaises(B.BulkRenameError):
+            B.plan(self.tmp, ["a.txt"], ["sub/x"])                     # bad name
+        self.assertEqual(B.parse("a\nb\n\n"), ["a", "b"])
+
+    def test_failure_rolls_back(self):
+        from fx import bulkrename as B
+        os.chmod(self.tmp, 0o500)  # read-only folder: first rename fails
+        self.addCleanup(os.chmod, self.tmp, 0o700)
+        if os.access(self.path("a.txt"), os.W_OK) and os.getuid() == 0:
+            self.skipTest("root ignores permissions")
+        with self.assertRaises(B.BulkRenameError):
+            B.apply(self.tmp, [("a.txt", "z.txt")])
+        os.chmod(self.tmp, 0o700)
+        self.assertTrue(os.path.exists(self.path("a.txt")))
+
+
 if __name__ == "__main__":
     unittest.main()

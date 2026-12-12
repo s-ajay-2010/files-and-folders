@@ -17,6 +17,7 @@ import posixpath
 
 from . import fs, graphics, media, pdf, pdfview, player
 from .archives import ArchiveError, MemberCache, is_archive, open_archive
+from .fileops import FileOps
 from .fs import SORT_MODES, human_size
 from .images import ImageLoader, ImageResult, is_image
 from .keys import display_key
@@ -33,13 +34,12 @@ _PANE_FORWARD = _PANE_SETTABLE | {
     "leave_archive", "location_key", "location_display"}
 
 
-class Explorer(View):
+class Explorer(FileOps, View):
     title = "Files"
 
     def __init__(self, ui, cfg, start):
         super().__init__(ui, cfg)
-        self.clipboard = []
-        self.clip_op = None
+        self.init_fileops()
         self.preview = PreviewCache()
         self.images = ImageLoader()
         self.member_cache = MemberCache()
@@ -120,6 +120,7 @@ class Explorer(View):
     def draw(self):
         """Rows 1..h-1; the shell draws the top bar with the path on row 0."""
         h, w = self.ui.size()
+        self.poll_jobs()
         list_w = w if w < 60 else max(30, w * 45 // 100)
         lh = self.list_height()
         self.pane.draw(0, list_w, lh)
@@ -304,6 +305,9 @@ class Explorer(View):
             right += f"  clip:{len(self.clipboard)}({self.clip_op})"
         if self.loc:
             right += f"  [{self.loc.archive.kind}, read-only]"
+        jobs = self.jobs_status()
+        if jobs:
+            right = f"{jobs}  " + right
         right += f"  {self.ui.painter.name} "
         self.ui.bar(h - 2, (left.ljust(max(0, w - len(right))) + right)[:w], "status")
 
@@ -424,103 +428,6 @@ class Explorer(View):
         if cur:
             self.marked ^= {cur.path}
             self.do_down()
-
-    def do_new_file(self):
-        if not self.read_only("create files"):
-            self._create("New file: ", fs.make_file, "")
-
-    def do_new_dir(self):
-        if not self.read_only("create folders"):
-            self._create("New directory: ", fs.make_dir, "/")
-
-    def _create(self, label, make, suffix):
-        name = self.ui.prompt(label)
-        if name is None:
-            return
-        err = fs.check_name(name)
-        if err:
-            self.error(err)
-            return
-        try:
-            make(self.cwd, name)
-            self.info(f"Created {name}{suffix}")
-        except OSError as e:
-            self.error(str(e) if isinstance(e, FileExistsError) and not e.strerror else f"Error: {e.strerror}")
-        self.load(select=name)
-
-    def do_rename(self):
-        e = self.current()
-        if not e or self.read_only("rename"):
-            return
-        name = self.ui.prompt("Rename to: ", e.name)
-        if name is None or name == e.name:
-            return
-        err = fs.check_name(name)
-        if err:
-            self.error(err)
-            return
-        try:
-            fs.rename(e.path, name)
-            self.info(f"Renamed to {name}")
-        except OSError as ex:
-            self.error(str(ex) if not ex.strerror else f"Error: {ex.strerror}")
-        self.load(select=name)
-
-    def do_copy(self):
-        self._yank("copy")
-
-    def do_cut(self):
-        if not self.read_only("cut (move) files"):
-            self._yank("cut")
-
-    def _yank(self, op):
-        entries = self.selection()
-        if not entries:
-            return
-        self.clipboard, self.clip_op = entries, op
-        self.marked.clear()
-        paste = self.cfg.keymap.keys_for("paste")
-        hint = f" — press {display_key(paste[0])} to paste" if paste else ""
-        self.info(f"{'Copied' if op == 'copy' else 'Cut'} {len(entries)} item(s){hint}")
-
-    def do_paste(self):
-        if not self.clipboard:
-            self.error("Clipboard is empty")
-            return
-        if self.read_only("paste"):
-            return
-        real = [e.path for e in self.clipboard if not e.in_archive]
-        members = [e for e in self.clipboard if e.in_archive]
-        done, errors, last = fs.paste_paths(real, self.clip_op, self.cwd) if real else (0, [], None)
-        for e in members:  # extract out of the archive
-            dest = fs.unique_dest(self.cwd, e.name)
-            try:
-                e.archive.extract(e.member.name, dest)
-                done += 1
-                last = os.path.basename(dest)
-            except (ArchiveError, OSError) as ex:
-                errors.append(f"{e.name}: {getattr(ex, 'strerror', None) or ex}")
-        if self.clip_op == "cut":
-            self.clipboard, self.clip_op = [], None
-        msg = f"Pasted {done} item(s)"
-        self.error(f"{msg}; error: {errors[0]}") if errors else self.info(msg)
-        self.load(select=last)
-
-    def do_delete(self):
-        if self.read_only("delete"):
-            return
-        paths = [e.path for e in self.selection()]
-        if not paths:
-            return
-        what = os.path.basename(paths[0]) if len(paths) == 1 else f"{len(paths)} items"
-        if not self.ui.confirm(f"Delete {what} permanently?"):
-            self.info("Cancelled")
-            return
-        failed = fs.delete_paths(paths)
-        self.marked.clear()
-        msg = f"Deleted {len(paths) - failed} item(s)"
-        self.error(f"{msg}, {failed} failed") if failed else self.info(msg)
-        self.load()
 
     def do_edit(self):
         cur = self.current()
