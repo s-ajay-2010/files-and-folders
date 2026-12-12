@@ -15,7 +15,7 @@ import time
 
 import posixpath
 
-from . import fs, graphics, media, pdf, pdfview, player
+from . import fs, graphics, highlight, media, pdf, pdfview, player, textview
 from .archives import ArchiveError, MemberCache, is_archive, open_archive
 from . import info as infomod
 from .dirsize import DirSizer
@@ -38,6 +38,10 @@ _PANE_FORWARD = _PANE_SETTABLE | {
     "leave_archive", "location_key", "location_display"}
 
 
+PREVIEW_BYTES = 256 * 1024   # how much of a file the preview pane reads
+PREVIEW_LINES = 3000         # and how many lines it shows (scrollable)
+
+
 class Explorer(FileOps, NavOps, View):
     title = "Files"
 
@@ -49,6 +53,13 @@ class Explorer(FileOps, NavOps, View):
         self.images = ImageLoader()
         self.member_cache = MemberCache()
         self.dircache = fs.DirCache()
+        self.rendered = cfg.render_previews  # Markdown/JSON/CSV rendered (True) or raw
+        from . import markdown
+        markdown.use_nerd_font(cfg.icons_on)
+        self.preview_scroll = 0              # first preview line shown
+        self.preview_for = None              # which file the scroll belongs to
+        self.preview_total = 0               # lines in the current preview
+        self.preview_rows = 1                # lines the preview pane can show
         self.git = GitTracker()
         self.sizer = DirSizer()
         self.sizes_seen = 0
@@ -242,7 +253,10 @@ class Explorer(FileOps, NavOps, View):
         lh = self.list_height()
         if not 1 <= m.y <= lh:
             return True
-        lists, _ = self.layout()
+        lists, preview_x = self.layout()
+        if preview_x is not None and m.x > preview_x and m.kind in ("wheel_up", "wheel_down"):
+            self.scroll_preview(-3 if m.kind == "wheel_up" else 3)  # wheel over the preview
+            return True
         for i, x, width in lists:
             if x <= m.x < x + width:
                 self.active = i
@@ -259,6 +273,37 @@ class Explorer(FileOps, NavOps, View):
                 pane.clamp()
                 return True
         return True
+
+    # ---------- preview scrolling and rendering ----------
+    def scroll_preview(self, step):
+        limit = max(0, self.preview_total - self.preview_rows)
+        self.preview_scroll = max(0, min(limit, self.preview_scroll + step))
+
+    def do_preview_down(self):
+        self.scroll_preview(1)
+
+    def do_preview_up(self):
+        self.scroll_preview(-1)
+
+    def do_preview_page_down(self):
+        self.scroll_preview(max(1, self.preview_rows - 1))
+
+    def do_preview_page_up(self):
+        self.scroll_preview(-max(1, self.preview_rows - 1))
+
+    def do_toggle_render(self):
+        self.rendered = not self.rendered
+        self.preview_scroll = 0
+        cur = self.current()
+        kind = highlight.rendered_kind(cur.name) if cur else None
+        what = f"{kind} " if kind else "Markdown, JSON and CSV "
+        self.info(f"{what}now shown {'rendered' if self.rendered else 'as raw source'}")
+
+    def do_view(self):
+        cur = self.current()
+        if not cur or cur.is_dir:
+            return
+        textview.view(self, cur)
 
     # ---------- dual pane ----------
     def do_toggle_dual(self):
@@ -308,17 +353,17 @@ class Explorer(FileOps, NavOps, View):
             for row, (text, role) in enumerate(lines):
                 ui.put(1 + row, px, text, ui.style(role), maxw=cols)
         elif cur.in_archive or (not cur.is_dir and not cur.broken and stat.S_ISREG(cur.mode)):
-            hl = self.cfg.highlight
-            key = ("text", cur.path, cur.mtime, lh, hl, cols >= 78)
+            hl, rendered = self.cfg.highlight, self.rendered
+            key = ("text", cur.path, cur.mtime, hl, cols, rendered)
 
             def build():
                 if cur.in_archive:
-                    data = cur.head()
+                    data = cur.head(PREVIEW_BYTES)
                 else:
                     with open(cur.path, "rb") as f:
-                        data = f.read(64 * 1024)
-                return ImageResult(lines=rich_preview(data, cur.size, cur.name, lh, hl, cols))
-            self.draw_lines(key, build, 1, px, cols, lh)
+                        data = f.read(PREVIEW_BYTES)
+                return ImageResult(lines=rich_preview(data, cur.size, cur.name, PREVIEW_LINES, hl, cols, rendered))
+            self.draw_scrolled(cur, key, build, 1, px, cols, lh)
         else:
             for row, (text, role) in enumerate(self.preview.get(cur, lh, self.show_hidden)):
                 ui.put(1 + row, px, text, ui.style(role), maxw=cols)
@@ -347,6 +392,39 @@ class Explorer(FileOps, NavOps, View):
                 out.append((f"{k.capitalize():<8} {mi.tags[k]}", "text"))
         out += [("", "text"), ("Enter to play  ·  o to open in your desktop player", "dim")]
         return out
+
+    def draw_scrolled(self, entry, key, build, y, x, cols, rows):
+        """A text preview that can scroll; the last row says where you are and,
+        for Markdown/JSON/CSV, whether it's rendered or raw."""
+        ui = self.ui
+        if entry.path != self.preview_for:
+            self.preview_for, self.preview_scroll = entry.path, 0
+        result = self.images.request(key, build)
+        if result is None:
+            ui.put(y, x, "reading…", ui.style("dim"), maxw=cols)
+            return
+        lines = result.lines if not result.error else [(f"no preview: {result.error}", "dim")]
+        kind = highlight.rendered_kind(entry.name)
+        status = len(lines) > rows or kind
+        body = rows - 1 if status else rows
+        self.preview_total, self.preview_rows = len(lines), body
+        self.preview_scroll = max(0, min(self.preview_scroll, max(0, len(lines) - body)))
+        for row, line in enumerate(lines[self.preview_scroll:self.preview_scroll + body]):
+            ui.put_row(y + row, x, line, cols)
+        if status:
+            left = ""
+            if kind:
+                keys = self.cfg.keymap.keys_for("toggle_render")
+                other = "raw" if self.rendered else "rendered"
+                left = f"{kind} · {'rendered' if self.rendered else 'raw'}" + \
+                       (f" ({display_key(keys[0])}: {other})" if keys else "")
+            right = ""
+            if len(lines) > body:
+                end = min(len(lines), self.preview_scroll + body)
+                more = "+" if len(lines) >= PREVIEW_LINES else ""
+                right = f"{self.preview_scroll + 1}–{end} of {len(lines)}{more}"
+            text = left + " " * max(1, cols - len(left) - len(right)) + right
+            ui.put(y + rows - 1, x, text[:cols], ui.style("dim"))
 
     def draw_lines(self, key, build, y, x, cols, rows):
         """Text built in the background (archive listings, members inside archives)."""
@@ -530,6 +608,8 @@ class Explorer(FileOps, NavOps, View):
             pdfview.view(self, e)
         elif media.is_media(e.name):
             player.play(self, e)
+        elif highlight.rendered_kind(e.name):
+            textview.view(self, e)  # Markdown, JSON, CSV: read it (e edits)
         else:
             path = self.local_copy(e)
             if path:

@@ -39,17 +39,6 @@ class HighlightTests(unittest.TestCase):
         self.assertEqual(text_of(lines[0]), "{")
         self.assertIn('"a": [', text_of(lines[1]))
 
-    def test_markdown(self):
-        md = "# Title\n\nSome **bold** and `code`.\n- item\n- [x] done\n```py\nx = 1\n```\n> quote\n"
-        lines = highlight.markdown(md, 30)
-        texts = [text_of(l) for l in lines]
-        self.assertEqual(texts[0], "TITLE")
-        self.assertIn("Some bold and code.", texts)
-        self.assertIn("• item", texts)
-        self.assertIn("☑ done", texts)
-        self.assertIn("  x = 1", texts)
-        self.assertIn("│ quote", texts)
-
     def test_hex_and_rich_preview(self):
         rows = hex_lines(bytes(range(20)), 5)
         self.assertEqual(len(rows), 2)

@@ -76,8 +76,9 @@ def hex_lines(data, height, width=16):
     return out
 
 
-def rich_preview(data, size, name, height, highlight=True, cols=80):
-    """Rows for a file's first bytes: hex for binary data, else (highlighted) text."""
+def rich_preview(data, size, name, height, highlight=True, cols=80, rendered=True):
+    """Rows for a file's first bytes: hex for binary data, else text that is
+    highlighted (and rendered: Markdown, JSON, CSV) unless turned off."""
     if b"\x00" in data[:8192]:
         width = 16 if cols >= 78 else 8
         return [(f"binary file, {human_size(size)} · first {min(len(data), height * width)} bytes", "dim")] \
@@ -87,7 +88,7 @@ def rich_preview(data, size, name, height, highlight=True, cols=80):
         return [("(empty file)", "dim")]
     if highlight:
         from .highlight import render
-        return render(text, name, height) or [("(empty file)", "dim")]
+        return render(text, name, height, cols, rendered) or [("(empty file)", "dim")]
     return [(line.expandtabs(4), "text") for line in text.splitlines()[:height]]
 
 

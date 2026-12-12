@@ -15,13 +15,30 @@ MAX_CHARS = 200_000
 # ---------------------------------------------------------------------------
 
 
-def render(text, filename, height):
-    """Rich lines for a text file's preview (at most height lines)."""
-    text = text[:MAX_CHARS].expandtabs(4)
+RENDERED = {".md": "Markdown", ".markdown": "Markdown", ".mdown": "Markdown", ".mkd": "Markdown",
+            ".json": "JSON", ".geojson": "JSON", ".csv": "CSV", ".tsv": "TSV"}
+
+
+def rendered_kind(filename):
+    """'Markdown', 'JSON', 'CSV' or 'TSV' when the file has a rendered form, else None."""
+    return RENDERED.get(os.path.splitext(filename)[1].lower())
+
+
+def render(text, filename, height, width=80, rendered=True):
+    """Rich lines for a text file (at most height lines).
+
+    rendered: show Markdown rendered, JSON pretty-printed and CSV/TSV as a
+    table; False shows the raw source (still highlighted)."""
+    text = text[:MAX_CHARS]
     ext = os.path.splitext(filename)[1].lower()
-    if ext in (".md", ".markdown", ".mdown"):
-        return markdown(text, height)
-    if ext in (".json", ".geojson", ".ipynb"):
+    kind = RENDERED.get(ext) if rendered else None
+    if kind in ("CSV", "TSV"):  # before expanding tabs: TSV is split on them
+        return csv_table(text, width, height, "\t" if kind == "TSV" else None)
+    text = text.expandtabs(4)
+    if kind == "Markdown":
+        from .markdown import render as render_md
+        return render_md(text, width, height)
+    if kind == "JSON":
         try:
             text = json.dumps(json.loads(text), indent=2, ensure_ascii=False)
         except ValueError:
@@ -30,6 +47,30 @@ def render(text, filename, height):
     if lines is None:
         lines = _builtin(text, ext, height)
     return lines
+
+
+def csv_table(text, width, height, delimiter=None):
+    """CSV / TSV as an aligned table (header row in bold)."""
+    import csv
+    sample = text[:8192]
+    if delimiter is None:
+        try:
+            delimiter = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
+        except csv.Error:
+            delimiter = ","
+    rows = []
+    for row in csv.reader(text.splitlines(), delimiter=delimiter):
+        rows.append(row)
+        if len(rows) >= max(2, (height or 10_000)):
+            break
+    if not rows:
+        return []
+    from .markdown import table
+    try:
+        header = csv.Sniffer().has_header(sample)
+    except csv.Error:
+        header = True
+    return table(rows, width, header=header, render_inline=False)
 
 
 def plain(text, height):
@@ -175,71 +216,3 @@ def _builtin(text, ext, height):
         pos = m.end()
     segments.append((head[pos:], "text"))
     return split_lines(segments, height)
-
-
-# ---------------------------------------------------------------------------
-# Markdown
-# ---------------------------------------------------------------------------
-
-_INLINE = re.compile(r"(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)]+\))")
-
-
-def _inline(line, base="text"):
-    out, pos = [], 0
-    for m in _INLINE.finditer(line):
-        if m.start() > pos:
-            out.append((line[pos:m.start()], base))
-        code, bold, italic, link = m.groups()
-        if code:
-            out.append((code[1:-1], "syn_string"))
-        elif bold:
-            out.append((bold[2:-2], "syn_keyword"))
-        elif italic:
-            out.append((italic[1:-1], "syn_type"))
-        else:
-            label, url = re.match(r"\[([^\]]+)\]\(([^)]+)\)", link).groups()
-            out += [(label, "syn_func"), (f" ({url})", "dim")]
-        pos = m.end()
-    if pos < len(line):
-        out.append((line[pos:], base))
-    return out
-
-
-def markdown(text, height):
-    lines, in_code = [], False
-    for raw in text.splitlines():
-        if len(lines) >= height:
-            break
-        stripped = raw.strip()
-        if stripped.startswith(("```", "~~~")):
-            in_code = not in_code
-            lang = stripped[3:].strip()
-            if in_code and lang:
-                lines.append([(f"  {lang}", "dim")])
-            continue
-        if in_code:
-            lines.append([("  " + raw, "syn_string")])
-            continue
-        m = re.match(r"(#{1,6})\s+(.*)", stripped)
-        if m:
-            level, title = len(m.group(1)), m.group(2).rstrip("#").strip()
-            lines.append([(title.upper() if level == 1 else title, "syn_keyword")])
-            if level <= 2:
-                lines.append([("─" * min(len(title), 60), "dim")])
-            continue
-        if re.fullmatch(r"[-*_]{3,}", stripped):
-            lines.append([("─" * 40, "dim")])
-            continue
-        m = re.match(r"(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?(.*)", raw)
-        if m:
-            indent, bullet, box, rest = m.groups()
-            mark = "•" if bullet in "-*+" else bullet
-            if box:
-                mark = "☑" if box.strip("[] ").lower() == "x" else "☐"
-            lines.append([(indent + mark + " ", "syn_number")] + _inline(rest))
-            continue
-        if stripped.startswith(">"):
-            lines.append([("│ ", "dim")] + _inline(stripped.lstrip("> "), "syn_comment"))
-            continue
-        lines.append(_inline(raw))
-    return lines

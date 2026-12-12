@@ -136,8 +136,21 @@ class UI:
         for text, role in segments:
             if used >= maxw:
                 break
-            self.put(y, x + used, text, self.style(role), maxw=maxw - used)
+            self.put(y, x + used, text, self.role_attr(role), maxw=maxw - used)
             used += len(text)
+
+    MODS = {"bold": curses.A_BOLD, "italic": getattr(curses, "A_ITALIC", 0),
+            "underline": curses.A_UNDERLINE, "dim": curses.A_DIM, "reverse": curses.A_REVERSE}
+
+    def role_attr(self, role):
+        """'role' or 'role+bold+italic' -> curses attribute."""
+        if "+" not in role:
+            return self.style(role)
+        base, *mods = role.split("+")
+        attr = self.style(base)
+        for m in mods:
+            attr |= self.MODS.get(m, 0)
+        return attr
 
     def bar(self, y, text, role):
         """A full-width row, e.g. a header or status bar."""

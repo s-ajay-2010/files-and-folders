@@ -109,6 +109,44 @@ Mouse:
 
 Turn the mouse off in Settings (`mouse = no`) to let the terminal select text again.
 
+## Reading files: scrolling, rendered and raw
+
+The preview pane scrolls:
+- `]` / `[` move one line (also `Ctrl-E` / `Ctrl-Y` in the vim keymap), and `}` / `{` move a page.
+- The mouse wheel over the preview scrolls it too.
+- The bottom line of the preview shows where you are (`12–38 of 300`).
+- Moving to another file starts again from the top.
+
+**Rendered or raw:** Markdown is rendered, JSON is pretty-printed, and CSV/TSV is shown as an aligned table. Press `M` to switch between these and the raw source (still syntax-highlighted). The preview shows which mode you're in, for example `Markdown · rendered (M: raw)`. Set the starting mode in Settings → *Render Markdown / JSON / CSV* (`render_previews`).
+
+The Markdown renderer handles:
+- headings (both `#` and underlined styles)
+- paragraphs wrapped to the width, with hard line breaks
+- **bold**, *italic*, ~~strikethrough~~ and `code`
+- links (with their address shown dimmed), images and autolinks
+- nested, numbered and task lists (`[ ]` / `[x]`, or Nerd Font checkboxes when icons are on)
+- nested blockquotes
+- fenced and indented code, highlighted in its language
+- GitHub tables with column alignment, shrunk to fit
+- horizontal rules, YAML front matter, and HTML comments (hidden)
+
+**Full-screen reader:** `v` opens any text file full screen. **Enter** opens it for Markdown, JSON and CSV; for other text files, Enter still opens your editor.
+
+| Key | In the reader |
+|---|---|
+| `j` / `k`, ↑ / ↓, wheel | scroll a line |
+| Space / `f` / PgDn, `b` / PgUp | a page |
+| `d` / `u` | half a page |
+| `g` / `G` | top / bottom |
+| `w` | wrap long lines on / off (prose starts wrapped, code starts unwrapped) |
+| ← / → (`h` / `l`) | scroll sideways when not wrapping |
+| `r` | rendered / raw |
+| `/`, `n` / `N` | search (case-sensitive only if you type a capital), next / previous; matches are highlighted |
+| `e` | edit the file (the reader reloads it afterwards) |
+| `q` / Esc | back |
+
+Rendered Markdown wraps at 100 columns at most, for easier reading. Files over 8 MB show their first 8 MB, and files over 1 MB are shown without highlighting so the reader stays quick.
+
 ## Previews of text, code and binary files
 
 - **Code** is coloured using the theme's `syn_*` colours: with Pygments when installed, otherwise with a built-in highlighter for common languages.
@@ -340,7 +378,9 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 | `fx/undo.py` | undo history |
 | `fx/jobs.py` | background copy / move / extract / compress with progress and cancel |
 | `fx/bulkrename.py` | validates and applies bulk renames (two-step, so swaps work) |
-| `fx/highlight.py` | syntax highlighting, JSON and Markdown for previews (no curses) |
+| `fx/highlight.py` | syntax highlighting; rendered or raw JSON, CSV/TSV and Markdown for previews (no curses) |
+| `fx/markdown.py` | the Markdown renderer: blocks, inline styles, word wrap, tables (no curses) |
+| `fx/textview.py` | the full-screen reader |
 | `fx/gitstatus.py` | git status read in the background |
 | `fx/dirsize.py` | folder sizes added up in the background |
 | `fx/info.py` | the details shown by the info popup |

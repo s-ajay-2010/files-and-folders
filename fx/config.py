@@ -50,6 +50,7 @@ class Config:
             self.warnings.append("config: icons must be auto, yes or no")
             self.icons = "auto"
         self.ls_colors = self._bool(opts, "ls_colors", True)
+        self.render_previews = self._bool(opts, "render_previews", True)
         self.zoxide = self._bool(opts, "zoxide", True)
         self.git_status = self._bool(opts, "git_status", True)
         self.pdf_preview = opts.get("pdf_preview", "auto").strip()
@@ -269,6 +270,8 @@ def default_config_text():
            "icons = auto",
            "; colour file names using LS_COLORS when it is set",
            "ls_colors = yes",
+           "; show Markdown rendered, JSON pretty-printed and CSV as a table (M toggles raw)",
+           "render_previews = yes",
            "; tell zoxide about folders you visit in fx (Z jumps with zoxide)",
            "zoxide = yes",
            "; how pictures are drawn: auto, kitty, sixel, truecolor or 256",

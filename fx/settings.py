@@ -29,6 +29,7 @@ OPTIONS = [
     ("trash", "Delete moves to trash"),
     ("mouse", "Mouse (off: the terminal selects text)"),
     ("highlight", "Syntax highlighting in previews"),
+    ("render_previews", "Render Markdown / JSON / CSV"),
     ("icons", "File icons (Nerd Font, like eza)"),
     ("ls_colors", "File colours from LS_COLORS"),
     ("zoxide", "Share visited folders with zoxide"),
@@ -76,7 +77,8 @@ class Settings(View):
         if key == "icons":
             note = "" if self.cfg.icons != "auto" else (" → on" if self.cfg.icons_on else " → off")
             return f"{self.cfg.icons}{note} ▸"
-        if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status", "ls_colors", "zoxide"):
+        if key in ("welcome", "image_previews", "trash", "mouse", "highlight", "git_status", "ls_colors", "zoxide",
+                   "render_previews"):
             return "[x]" if getattr(self.cfg, key) else "[ ]"
         if key == "keymap":
             return f"{self.cfg.keymap_name} ▸"
@@ -204,10 +206,12 @@ class Settings(View):
             except OSError as e:
                 self.error(f"Not saved: {e.strerror}")
                 return
+            from . import markdown
+            markdown.use_nerd_font(self.cfg.icons_on)
             self.info(f"Icons: {self.option_value('icons').rstrip(' ▸')}"
                       + (" (auto: on when your shell uses eza/lsd icons)" if value == "auto" else ""))
         elif key in ("show_hidden", "welcome", "image_previews", "trash", "mouse", "highlight", "git_status",
-                     "ls_colors", "zoxide"):
+                     "ls_colors", "zoxide", "render_previews"):
             value = not getattr(self.cfg, key)
             try:
                 self.cfg.save_options(**{key: value})
@@ -216,6 +220,8 @@ class Settings(View):
                 return
             if key == "mouse":
                 self.ui.set_mouse(value)
+            if key == "render_previews":
+                self.shell.explorer.rendered = value
             if key == "show_hidden":
                 self.shell.explorer.show_hidden = value
                 self.shell.explorer.reload_keep()
