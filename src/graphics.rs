@@ -85,14 +85,14 @@ pub fn build(path: &str, mode: &str, cols: i32, rows: i32, cell_px: Option<(u32,
         let t = Target { px_aspect: ratio / 2.0, sharpen: true, ..Target::new(cols as u32, (rows * 2) as u32) };
         let d = decode(path, &t)?;
         let cells = to_cells(&d.rgb, d.w, d.h, ncolors);
-        return Ok(Picture { size: (d.w as i32, ((d.h + 1) / 2) as i32), cells: Some(Arc::new(cells)), payload: None, info: info(&d) });
+        return Ok(Picture { size: (d.w as i32, d.h.div_ceil(2) as i32), cells: Some(Arc::new(cells)), payload: None, info: info(&d) });
     }
     if mode == "truecolor" {
         let t = Target { px_aspect: ratio, sharpen: true, ..Target::new((cols * 2) as u32, (rows * 2) as u32) };
         let d = decode(path, &t)?;
         let lines = quadrant_lines(&d.rgb, d.w as usize, d.h as usize);
         return Ok(Picture {
-            size: (((d.w + 1) / 2) as i32, ((d.h + 1) / 2) as i32),
+            size: (d.w.div_ceil(2) as i32, d.h.div_ceil(2) as i32),
             cells: None,
             payload: Some(Arc::new(Payload::Lines(lines))),
             info: info(&d),
@@ -101,7 +101,7 @@ pub fn build(path: &str, mode: &str, cols: i32, rows: i32, cell_px: Option<(u32,
     // real pixels
     let t = Target { integer: true, ..Target::new(cols as u32 * cw, rows as u32 * ch) };
     let d = decode(path, &t)?;
-    let size = (((d.w + cw - 1) / cw) as i32, ((d.h + ch - 1) / ch) as i32);
+    let size = (d.w.div_ceil(cw) as i32, d.h.div_ceil(ch) as i32);
     let payload = match mode {
         "iterm" => Payload::Iterm(png_encode(&d.rgb, d.w, d.h)),
         "kitty" => {
@@ -310,13 +310,13 @@ pub fn quadrant_lines(rgb: &[u8], w: usize, h: usize) -> Vec<Vec<u8>> {
 pub fn palette_dither(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, Vec<(u8, u8, u8)>) {
     let n = w * h;
     let mut rgba = Vec::with_capacity(n * 4);
-    for p in rgb.chunks_exact(3) {
+    for p in rgb.as_chunks::<3>().0 {
         rgba.extend_from_slice(&[p[0], p[1], p[2], 255]);
     }
     let sample = if n > 400_000 { 10 } else if n > 100_000 { 5 } else { 1 };
     let nq = color_quant::NeuQuant::new(sample, 255, &rgba);
     let map = nq.color_map_rgb();
-    let palette: Vec<(u8, u8, u8)> = map.chunks_exact(3).map(|c| (c[0], c[1], c[2])).collect();
+    let palette: Vec<(u8, u8, u8)> = map.as_chunks::<3>().0.iter().map(|c| (c[0], c[1], c[2])).collect();
     let mut err = vec![[0i32; 3]; (w + 2) * 2]; // two rows of error, with a guard column each side
     let mut indices = vec![0u8; n];
     for y in 0..h {
@@ -376,7 +376,7 @@ pub fn sixel_indexed(idx: &[u8], palette: &[(u8, u8, u8)], w: usize, h: usize) -
             putu(&mut out, b as u32 * 100 / 255);
         }
     }
-    let bands = (h + 5) / 6;
+    let bands = h.div_ceil(6);
     let mut bits = vec![0u8; 256 * w];
     let mut band_prev = 0;
     for band in 0..bands {

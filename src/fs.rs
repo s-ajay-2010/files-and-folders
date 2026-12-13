@@ -47,7 +47,7 @@ pub fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -93,10 +93,10 @@ const NO_SIZE: u64 = u64::MAX;
 
 impl Entry {
     fn filled(name: String, path: String, lst: Option<fs::Metadata>) -> Entry {
-        let is_link = lst.as_ref().map_or(false, |m| m.file_type().is_symlink());
+        let is_link = lst.as_ref().is_some_and(|m| m.file_type().is_symlink());
         let mut broken = lst.is_none();
         let mut st = lst.as_ref().map(stat_of);
-        let mut is_dir = lst.as_ref().map_or(false, |m| m.is_dir());
+        let mut is_dir = lst.as_ref().is_some_and(|m| m.is_dir());
         if is_link {
             match fs::metadata(&path) {
                 Ok(target) => {

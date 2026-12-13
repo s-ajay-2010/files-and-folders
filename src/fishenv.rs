@@ -54,7 +54,7 @@ fn config_texts() -> String {
     let mut files = vec![dir.join("config.fish")];
     for sub in ["conf.d", "functions"] {
         let mut more: Vec<PathBuf> = fs::read_dir(dir.join(sub))
-            .map(|it| it.flatten().map(|e| e.path()).filter(|p| p.extension().map_or(false, |e| e == "fish")).collect())
+            .map(|it| it.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "fish")).collect())
             .unwrap_or_default();
         more.sort();
         files.extend(more);
@@ -194,7 +194,7 @@ pub fn fish_style(tokens: &[String]) -> Option<String> {
             parts.push(a.to_string());
         }
     }
-    if fg.as_deref().map_or(false, |f| f != "default") || (parts.is_empty() && bg.is_none()) {
+    if fg.as_deref().is_some_and(|f| f != "default") || (parts.is_empty() && bg.is_none()) {
         parts.push(fg.clone().unwrap_or_else(|| "default".into()));
     }
     if let Some(b) = bg.filter(|b| b != "default") {
@@ -346,11 +346,10 @@ pub fn ls_colour_for(colours: &[(String, String)], e: &Entry) -> Option<String> 
     let mut best: Option<(&str, &str)> = None;
     for (key, style) in colours {
         if let Some(suffix) = key.strip_prefix('*') {
-            if e.name.ends_with(suffix) || lower.ends_with(&suffix.to_lowercase()) {
-                if best.map_or(true, |(k, _)| key.len() > k.len()) {
+            if (e.name.ends_with(suffix) || lower.ends_with(&suffix.to_lowercase()))
+                && best.is_none_or(|(k, _)| key.len() > k.len()) {
                     best = Some((key, style)); // the longest suffix wins (*.tar.gz over *.gz)
                 }
-            }
         }
     }
     if let Some((_, s)) = best {

@@ -12,7 +12,7 @@ use crate::fs::{check_name, exists};
 /// Names from the edited text: one per line, trailing blank lines ignored.
 pub fn parse(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
-    while lines.last().map_or(false, |l| l.trim().is_empty()) {
+    while lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
     }
     lines

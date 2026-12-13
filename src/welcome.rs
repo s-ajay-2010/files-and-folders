@@ -286,11 +286,10 @@ impl Welcome<'_> {
                             return false; // Esc on the first page leaves fx
                         }
                     }
-                    "enter" | "right" | "space" => {
-                        if self.activate(&name) {
+                    "enter" | "right" | "space"
+                        if self.activate(&name) => {
                             return self.finish();
                         }
-                    }
                     _ => {}
                 },
             }

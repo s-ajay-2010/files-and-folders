@@ -157,7 +157,7 @@ impl BuiltinPdf {
             let start = m.get(0).unwrap().end();
             let Some(end) = data[start..].windows(9).position(|w| w == b"endstream").map(|e| e + start) else { continue };
             let mut raw = &data[start..end];
-            while raw.last().map_or(false, |b| *b == b'\r' || *b == b'\n') {
+            while raw.last().is_some_and(|b| *b == b'\r' || *b == b'\n') {
                 raw = &raw[..raw.len() - 1];
             }
             let head = m[1].to_vec();

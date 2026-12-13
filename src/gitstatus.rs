@@ -60,7 +60,7 @@ impl RepoStatus {
             let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
             for i in 1..parts.len() {
                 let d = parts[..i].join("/");
-                let better = dirs.get(&d).map_or(true, |old| rank(state) < rank(old));
+                let better = dirs.get(&d).is_none_or(|old| rank(state) < rank(old));
                 if better {
                     dirs.insert(d, state);
                 }
@@ -176,7 +176,7 @@ impl GitTracker {
         let root = self.roots.entry(folder.to_string()).or_insert_with(|| find_root(folder)).clone()?;
         let mut s = self.shared.lock().unwrap();
         let known = s.status.get(&root).cloned();
-        let stale = known.as_ref().map_or(true, |(_, t)| t.map_or(true, |t| t.elapsed().as_secs_f64() > REFRESH));
+        let stale = known.as_ref().is_none_or(|(_, t)| t.is_none_or(|t| t.elapsed().as_secs_f64() > REFRESH));
         if stale && !s.running.contains(&root) {
             s.running.insert(root.clone());
             let shared = self.shared.clone();

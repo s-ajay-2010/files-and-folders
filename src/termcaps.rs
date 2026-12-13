@@ -92,7 +92,7 @@ pub fn detect() -> TermCaps {
     let term = std::env::var("TERM").unwrap_or_default();
     let colorterm = std::env::var("COLORTERM").unwrap_or_default().to_lowercase();
     caps.truecolor = colorterm == "truecolor" || colorterm == "24bit" || term.ends_with("-direct") || term.contains("kitty") || term.contains("ghostty");
-    caps.multiplexer = std::env::var("TMUX").map_or(false, |v| !v.is_empty()) || term.starts_with("screen") || term.starts_with("tmux");
+    caps.multiplexer = std::env::var("TMUX").is_ok_and(|v| !v.is_empty()) || term.starts_with("screen") || term.starts_with("tmux");
     caps.cell_px = crate::term::ioctl_cell_px();
     let tty = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
     if caps.multiplexer || !tty {
@@ -108,7 +108,7 @@ pub fn detect() -> TermCaps {
     }
     // inline images: VS Code supports them exactly when it also reports sixel
     let program = std::env::var("TERM_PROGRAM").unwrap_or_default();
-    caps.iterm = program == "iTerm.app" || program == "WezTerm" || std::env::var("LC_TERMINAL").map_or(false, |v| v == "iTerm2")
+    caps.iterm = program == "iTerm.app" || program == "WezTerm" || std::env::var("LC_TERMINAL").is_ok_and(|v| v == "iTerm2")
         || (program == "vscode" && caps.sixel);
     if let Some(c) = Regex::new(r"\x1b\[6;(\d+);(\d+)t").unwrap().captures(&reply) {
         let h: u32 = String::from_utf8_lossy(&c[1]).parse().unwrap_or(0);

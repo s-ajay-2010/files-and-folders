@@ -269,7 +269,7 @@ impl Term {
                         return Some(Event::Key { name: "esc".into(), ch: None });
                     }
                 } else {
-                    if deadline.map_or(false, |d| Instant::now() >= d) {
+                    if deadline.is_some_and(|d| Instant::now() >= d) {
                         return None;
                     }
                     continue;

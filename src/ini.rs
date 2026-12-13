@@ -128,7 +128,7 @@ pub fn update(path: &Path, section: &str, change: Change) -> std::io::Result<()>
     let mut found = false;
     let mut out_sections: Vec<(Option<String>, Vec<String>)> = Vec::new();
     for (header, body) in sections {
-        let matches = header.as_ref().map_or(false, |h| header_name(h) == section);
+        let matches = header.as_ref().is_some_and(|h| header_name(h) == section);
         if !matches {
             out_sections.push((header, body));
             continue;
@@ -162,7 +162,7 @@ pub fn update(path: &Path, section: &str, change: Change) -> std::io::Result<()>
                 for (i, (k, v)) in pending.iter().enumerate() {
                     new_body.insert(at + i, format!("{k} = {v}"));
                 }
-                if new_body.last().map_or(false, |l| is_setting(l)) {
+                if new_body.last().is_some_and(|l| is_setting(l)) {
                     new_body.push(String::new()); // blank line before the next section
                 }
                 out_sections.push((header, new_body));
@@ -171,7 +171,7 @@ pub fn update(path: &Path, section: &str, change: Change) -> std::io::Result<()>
     }
     if !found && !matches!(change, Change::Drop) {
         if let Some(last) = out_sections.last_mut() {
-            if last.1.last().map_or(false, |l| !l.trim().is_empty()) {
+            if last.1.last().is_some_and(|l| !l.trim().is_empty()) {
                 last.1.push(String::new());
             }
         }
@@ -186,7 +186,7 @@ pub fn update(path: &Path, section: &str, change: Change) -> std::io::Result<()>
         }
         out.extend(body);
     }
-    while out.last().map_or(false, |l| l.trim().is_empty()) {
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
         out.pop();
     }
     if let Some(parent) = path.parent() {

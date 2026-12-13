@@ -337,7 +337,7 @@ pub fn copy_job(paths: Vec<String>, dest_dir: String, mv: bool) -> (String, Stri
                     }
                     Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
                         // a different filesystem: copy, then delete
-                        measure(job, &[src.clone()])
+                        measure(job, std::slice::from_ref(src))
                             .and_then(|_| copy_tree(job, Path::new(src), &dst))
                             .and_then(|_| crate::fs::remove_any(Path::new(src)).map_err(io))
                     }

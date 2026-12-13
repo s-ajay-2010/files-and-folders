@@ -49,7 +49,7 @@ fn dir_preview(path: &str, height: usize, show_hidden: bool) -> Vec<Line> {
 /// A hex dump: offset, bytes in hex, then the printable characters.
 pub fn hex_lines(data: &[u8], height: usize, width: usize) -> Vec<Line> {
     let mut out = Vec::new();
-    let rows = height.min((data.len() + width - 1) / width);
+    let rows = height.min(data.len().div_ceil(width));
     for row in 0..rows {
         let chunk = &data[row * width..((row + 1) * width).min(data.len())];
         let mut hexes: String = chunk.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
@@ -104,7 +104,7 @@ pub fn archive_lines(a: &Archive, height: usize) -> Vec<Line> {
         l("", "text"),
     ];
     let mut top: Vec<(bool, String)> = a.children("").iter().map(|m| (m.is_dir, m.name.clone())).collect();
-    top.sort_by(|x, y| (!x.0, x.1.to_lowercase()).cmp(&(!y.0, y.1.to_lowercase())));
+    top.sort_by_key(|x| (!x.0, x.1.to_lowercase()));
     let room = height.saturating_sub(3);
     for (d, n) in top.iter().take(room) {
         out.push(l(if *d { format!("{n}/") } else { n.clone() }, if *d { "dir" } else { "text" }));

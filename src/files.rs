@@ -465,7 +465,7 @@ impl App {
                 // the inactive pane in dual mode only underlines its cursor row
                 let st = if active { self.ui.painter.cursor(style) } else { style.with(A_UNDERLINE) };
                 self.ui.put(y, x0, &ljust(&line, (width - 1).max(0) as usize), st, Some(width - 1));
-            } else if hover.map_or(false, |h| h.1) {
+            } else if hover.is_some_and(|h| h.1) {
                 let over = self.ui.painter.hover_style(if marked { "marked" } else { role });
                 let line = format!("{mark} {} {size}", ljust(&name, avail));
                 self.ui.put(y, x0, &ljust(&line, (width - 1).max(0) as usize), over, Some(width - 1));
@@ -512,7 +512,7 @@ impl App {
         } else if cur.in_archive() && cur.is_dir {
             let m = cur.member.as_ref().unwrap();
             let mut kids: Vec<(bool, String)> = m.archive.children(&m.name).iter().map(|k| (k.is_dir, basename(&k.name))).collect();
-            kids.sort_by(|a, b| (!a.0, a.1.to_lowercase()).cmp(&(!b.0, b.1.to_lowercase())));
+            kids.sort_by_key(|a| (!a.0, a.1.to_lowercase()));
             let lines: Vec<(String, &str)> = if kids.is_empty() {
                 vec![("(empty)".into(), "dim")]
             } else {
@@ -1762,7 +1762,7 @@ impl App {
             MouseKind::Move | MouseKind::Click | MouseKind::Double | MouseKind::WheelUp | MouseKind::WheelDown => {}
             _ => return Handled::Used,
         }
-        let on_sort = self.files.sort_span.map_or(false, |(y, x0, x1)| m.y == y && x0 <= m.x && m.x < x1);
+        let on_sort = self.files.sort_span.is_some_and(|(y, x0, x1)| m.y == y && x0 <= m.x && m.x < x1);
         if on_sort && matches!(m.kind, MouseKind::Click | MouseKind::Double) {
             self.do_sort_menu();
             return Handled::Used;

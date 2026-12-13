@@ -239,7 +239,7 @@ impl Loader {
                 s.cache.push_back(item);
                 return Some(result);
             }
-            let same = s.wanted.as_ref().map_or(false, |(k, _)| k == key);
+            let same = s.wanted.as_ref().is_some_and(|(k, _)| k == key);
             if !same {
                 s.wanted = Some((key.to_string(), Some(Box::new(build))));
             }
@@ -285,7 +285,7 @@ fn worker(shared: Arc<(Mutex<Shared>, Condvar)>, capacity: usize, waker: Option<
             while s.cache.len() > capacity {
                 s.cache.pop_front();
             }
-            if s.wanted.as_ref().map_or(false, |(k, _)| *k == key) {
+            if s.wanted.as_ref().is_some_and(|(k, _)| *k == key) {
                 s.wanted = None;
             }
         }

@@ -125,7 +125,7 @@ pub fn wrap(segments: &[Seg], width: usize, first: &[Seg], rest: &[Seg]) -> Vec<
         let mut text = text;
         while used + clen(&text) > width && used > start {
             // move the word to a new line
-            while line.last().map_or(false, |(t, _)| t == " ") {
+            while line.last().is_some_and(|(t, _)| t == " ") {
                 line.pop();
             }
             lines.push(std::mem::replace(&mut line, rest.to_vec()));
@@ -145,7 +145,7 @@ pub fn wrap(segments: &[Seg], width: usize, first: &[Seg], rest: &[Seg]) -> Vec<
         used += clen(&text);
         line.push(seg(text, role));
     }
-    while line.last().map_or(false, |(t, _)| t == " ") {
+    while line.last().is_some_and(|(t, _)| t == " ") {
         line.pop();
     }
     lines.push(line);
@@ -314,7 +314,7 @@ pub fn inline(text: &str, role: &str, links: bool) -> Vec<Seg> {
         }
         if c == '*' || c == '_' || c == '~' {
             let run_len = chars[i..].iter().take_while(|&&x| x == c).count();
-            let run: String = std::iter::repeat(c).take(run_len).collect();
+            let run: String = std::iter::repeat_n(c, run_len).collect();
             let before = if i > 0 { chars[i - 1] } else { ' ' };
             let after = if i + run_len < n { chars[i + run_len] } else { ' ' };
             if c == '_' && before.is_alphanumeric() && after.is_alphanumeric() {
@@ -517,7 +517,7 @@ pub fn render(text: &str, width: usize, height: Option<usize>) -> Vec<Line> {
     let expanded = crate::util::expand_tabs(text, 4);
     let lines: Vec<String> = expanded.split('\n').map(|s| s.to_string()).collect();
     let mut out = blocks(&lines, width.max(20), 0);
-    while out.last().map_or(false, |l| l.is_empty()) {
+    while out.last().is_some_and(|l| l.is_empty()) {
         out.pop();
     }
     if let Some(h) = height {
@@ -527,7 +527,7 @@ pub fn render(text: &str, width: usize, height: Option<usize>) -> Vec<Line> {
 }
 
 fn blank(out: &mut Vec<Line>) {
-    if out.last().map_or(false, |l| !l.is_empty()) {
+    if out.last().is_some_and(|l| !l.is_empty()) {
         out.push(Vec::new());
     }
 }
@@ -541,7 +541,7 @@ fn blocks(lines: &[String], width: usize, depth: usize) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let (mut i, n) = (0, lines.len());
     // YAML front matter
-    if depth == 0 && lines.first().map_or(false, |l| l.trim() == "---") {
+    if depth == 0 && lines.first().is_some_and(|l| l.trim() == "---") {
         for j in 1..n.min(200) {
             if lines[j].trim() == "---" || lines[j].trim() == "..." {
                 for l in &lines[1..j] {
@@ -587,7 +587,7 @@ fn blocks(lines: &[String], width: usize, depth: usize) -> Vec<Line> {
             let fence = m[2].to_string();
             let lang = m[3].trim().to_string();
             let fence_char = fence.chars().next().unwrap();
-            let closer: String = std::iter::repeat(fence_char).take(clen(&fence)).collect();
+            let closer: String = std::iter::repeat_n(fence_char, clen(&fence)).collect();
             let mut body = Vec::new();
             i += 1;
             while i < n && !lines[i].trim().starts_with(&closer) {
@@ -606,7 +606,7 @@ fn blocks(lines: &[String], width: usize, depth: usize) -> Vec<Line> {
                 body.push(lines[i].get(4..).unwrap_or("").to_string());
                 i += 1;
             }
-            while body.last().map_or(false, |l: &String| l.trim().is_empty()) {
+            while body.last().is_some_and(|l: &String| l.trim().is_empty()) {
                 body.pop();
             }
             out.extend(code_block(&body, ""));
@@ -657,7 +657,7 @@ fn blocks(lines: &[String], width: usize, depth: usize) -> Vec<Line> {
                 i += 1;
             }
             let mut inner = blocks(&body, width.saturating_sub(2), depth + 1);
-            while inner.last().map_or(false, |l| l.is_empty()) {
+            while inner.last().is_some_and(|l| l.is_empty()) {
                 inner.pop();
             }
             for l in inner {
@@ -703,12 +703,12 @@ fn list(lines: &[String], mut i: usize, width: usize, depth: usize, out: &mut Ve
     let n = lines.len();
     let first = r.list.captures(&lines[i]).unwrap();
     let base_indent = first[1].len();
-    let ordered = first[2].chars().next().map_or(false, |c| c.is_ascii_digit());
+    let ordered = first[2].chars().next().is_some_and(|c| c.is_ascii_digit());
     let mut number: u64 = if ordered { r.digits.find(&first[2]).map(|m| m.as_str().parse().unwrap_or(1)).unwrap_or(1) } else { 0 };
     let mut loose = false;
     while i < n {
         let Some(m) = r.list.captures(&lines[i]) else { break };
-        if m[1].len() != base_indent || m[2].chars().next().map_or(false, |c| c.is_ascii_digit()) != ordered {
+        if m[1].len() != base_indent || m[2].chars().next().is_some_and(|c| c.is_ascii_digit()) != ordered {
             break;
         }
         let content_indent = m[1].len() + clen(&m[2]) + m[3].len().clamp(1, 4);
@@ -728,7 +728,7 @@ fn list(lines: &[String], mut i: usize, width: usize, depth: usize, out: &mut Ve
             }
             let indent = indent_of(l);
             let m2 = r.list.captures(l);
-            if m2.as_ref().map_or(false, |m2| m2[1].len() <= base_indent) {
+            if m2.as_ref().is_some_and(|m2| m2[1].len() <= base_indent) {
                 break;
             }
             if indent >= content_indent || !(m2.is_some() || r.heading.is_match(l) || r.fence.is_match(l) || hr_ok(l)) {
@@ -750,10 +750,10 @@ fn list(lines: &[String], mut i: usize, width: usize, depth: usize, out: &mut Ve
         if !loose {
             inner.retain(|l| !l.is_empty()); // a tight list has no blank lines inside its items
         }
-        while inner.last().map_or(false, |l| l.is_empty()) {
+        while inner.last().is_some_and(|l| l.is_empty()) {
             inner.pop();
         }
-        if task.as_ref().map_or(false, |(d, _)| *d) && !inner.is_empty() {
+        if task.as_ref().is_some_and(|(d, _)| *d) && !inner.is_empty() {
             inner[0] = inner[0].iter().map(|(t, ro)| (t.clone(), with_mods(ro, &["dim"]))).collect();
         }
         let mark_role = match &task {
@@ -784,8 +784,8 @@ fn list(lines: &[String], mut i: usize, width: usize, depth: usize, out: &mut Ve
                 j += 1;
             }
             let same = j < n
-                && r.list.captures(&lines[j]).map_or(false, |m3| {
-                    m3[1].len() == base_indent && m3[2].chars().next().map_or(false, |c| c.is_ascii_digit()) == ordered
+                && r.list.captures(&lines[j]).is_some_and(|m3| {
+                    m3[1].len() == base_indent && m3[2].chars().next().is_some_and(|c| c.is_ascii_digit()) == ordered
                 });
             if same {
                 i = j;

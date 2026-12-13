@@ -162,7 +162,7 @@ pub fn score(q: &[u8], path: &str, p: &[u8]) -> Option<f64> {
         if !full {
             break; // no full match from here, so none from any later start either
         }
-        if best.map_or(true, |b| total > b) {
+        if best.is_none_or(|b| total > b) {
             best = Some(total);
         }
         start = find_from(p, i + 1, q[0]);

@@ -325,7 +325,7 @@ fn capture_and_bind<H: EditorHost>(h: &mut H, replace: bool) {
         }
     }
     if replace {
-        h.ed().km.set_keys(a, &[k.clone()]);
+        h.ed().km.set_keys(a, std::slice::from_ref(&k));
     } else {
         h.ed().km.add_key(a, &k);
     }

@@ -179,7 +179,7 @@ impl Player {
         let goto = |r: i32, c: i32| format!("\x1b[{};{}H", r + 1, c + 1).into_bytes();
         match self.mode(app) {
             "sixel" => {
-                let (uc, ur) = (((tw + cw - 1) / cw) as i32, ((th + ch - 1) / ch) as i32);
+                let (uc, ur) = (tw.div_ceil(cw) as i32, th.div_ceil(ch) as i32);
                 let mut out = goto(y + ((rows - ur) / 2).max(0), x + ((cols - uc) / 2).max(0));
                 out.extend_from_slice(data); // already sixel
                 app.ui.write_raw(&out);
@@ -197,7 +197,7 @@ impl Player {
                 app.ui.write_raw(&out);
             }
             "kitty" => {
-                let (uc, ur) = (((tw + cw - 1) / cw) as i32, ((th + ch - 1) / ch) as i32);
+                let (uc, ur) = (tw.div_ceil(cw) as i32, th.div_ceil(ch) as i32);
                 let mut out = goto(y + ((rows - ur) / 2).max(0), x + ((cols - uc) / 2).max(0));
                 let new = if self.kitty_turn == 0 { self.kitty_ids.0 } else { self.kitty_ids.1 };
                 let shm = self.shm.as_ref().map(|dir| {
@@ -315,7 +315,7 @@ impl Player {
                     self.show_frame(app, &data);
                     self.pos = t;
                 }
-                if self.reader.as_ref().map_or(false, |r| r.finished()) {
+                if self.reader.as_ref().is_some_and(|r| r.finished()) {
                     self.finish();
                 }
             } else if !self.video && !self.paused && !self.ended {

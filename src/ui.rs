@@ -481,7 +481,7 @@ fn popup_loop(h: &mut dyn Host, title: &str, items: &[String], mut index: usize,
                 _ => {}
             },
             Event::Mouse(m) => {
-                let inside = y + 1 <= m.y && m.y < y + 1 + rows && x < m.x && m.x < x + w - 1;
+                let inside = y < m.y && m.y < y + 1 + rows && x < m.x && m.x < x + w - 1;
                 let over = first + m.y - y - 1;
                 match m.kind {
                     MouseKind::Back => return None,
@@ -496,8 +496,8 @@ fn popup_loop(h: &mut dyn Host, title: &str, items: &[String], mut index: usize,
                         index = (index as i32 + step).clamp(0, items.len() as i32 - 1) as usize;
                         moved = true;
                     }
-                    MouseKind::Click | MouseKind::Double => {
-                        if (over as usize) < items.len() && over >= 0 {
+                    MouseKind::Click | MouseKind::Double
+                        if (over as usize) < items.len() && over >= 0 => {
                             let picked = over as usize;
                             if m.kind == MouseKind::Double || picked == index {
                                 return Some(picked);
@@ -505,7 +505,6 @@ fn popup_loop(h: &mut dyn Host, title: &str, items: &[String], mut index: usize,
                             index = picked;
                             moved = true;
                         }
-                    }
                     _ => {}
                 }
             }

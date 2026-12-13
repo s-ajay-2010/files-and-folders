@@ -442,7 +442,7 @@ pub fn csv_table(text: &str, width: usize, height: usize, delimiter: Option<char
         return Vec::new();
     }
     // a header row: its cells aren't numbers where the rows below have numbers
-    let header = rows.len() < 2 || rows[0].iter().enumerate().any(|(i, c)| !looks_numeric(c) && rows[1..].iter().any(|r| r.get(i).map_or(false, |x| looks_numeric(x))))
+    let header = rows.len() < 2 || rows[0].iter().enumerate().any(|(i, c)| !looks_numeric(c) && rows[1..].iter().any(|r| r.get(i).is_some_and(|x| looks_numeric(x))))
         || rows[0].iter().all(|c| !looks_numeric(c));
     crate::markdown::table(&rows, width, &[], header, false)
 }

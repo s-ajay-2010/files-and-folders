@@ -48,7 +48,7 @@ impl Finder {
             let count = self.index.len();
             let now = Instant::now();
             if self.ranked_for.as_deref() != Some(&q) {
-                if count > BIG_INDEX && self.typed_at.map_or(false, |t| now.duration_since(t).as_secs_f64() < TYPING_PAUSE) {
+                if count > BIG_INDEX && self.typed_at.is_some_and(|t| now.duration_since(t).as_secs_f64() < TYPING_PAUSE) {
                     return; // keep typing smooth; rank once the user pauses
                 }
             } else if count == self.ranked_count || (!self.index.is_done() && now.duration_since(self.ranked_at).as_secs_f64() < INDEXING_RERANK) {
@@ -66,7 +66,7 @@ impl Finder {
             self.ranked_count = count;
             self.ranked_at = now;
         } else {
-            let waited = self.typed_at.map_or(true, |t| t.elapsed().as_secs_f64() > DEBOUNCE);
+            let waited = self.typed_at.is_none_or(|t| t.elapsed().as_secs_f64() > DEBOUNCE);
             if self.grep_for.as_deref() != Some(&q) && waited && !*self.grep_running.lock().unwrap() {
                 self.grep_for = Some(q.clone());
                 *self.grep_running.lock().unwrap() = true;

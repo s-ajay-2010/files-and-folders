@@ -59,7 +59,7 @@ impl Hover {
     }
 
     pub fn on(&self, target: &str) -> bool {
-        self.frame(target).map_or(false, |f| f.1)
+        self.frame(target).is_some_and(|f| f.1)
     }
 
     /// True while a bar is still growing or shrinking (draw again soon).

@@ -75,7 +75,7 @@ impl DirSizer {
         {
             let mut s = self.state.0.lock().unwrap();
             for (path, mtime) in items {
-                let known = s.sizes.get(&path).map_or(false, |(m, _)| *m == mtime.to_bits());
+                let known = s.sizes.get(&path).is_some_and(|(m, _)| *m == mtime.to_bits());
                 if !known && !s.queued.contains(&path) {
                     s.queued.insert(path.clone());
                     s.queue.push_back((path, mtime.to_bits()));

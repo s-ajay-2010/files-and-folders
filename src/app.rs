@@ -330,7 +330,7 @@ impl App {
         }
         let seq = w.sequences();
         let desc = w.describe();
-        let in_tmux = std::env::var("TMUX").map_or(false, |v| !v.is_empty());
+        let in_tmux = std::env::var("TMUX").is_ok_and(|v| !v.is_empty());
         self.ui.write_raw(&crate::caelestia::for_terminal(&seq, in_tmux));
         self.ui.clear(); // repaint every cell, for terminals that only recolour new text
         self.ui.invalidate_graphics();

@@ -303,7 +303,7 @@ impl FrameReader {
         let (m, c) = &*self.shared;
         let mut f = m.lock().unwrap();
         let mut frame = None;
-        while f.queue.front().map_or(false, |(t, _)| *t <= now) {
+        while f.queue.front().is_some_and(|(t, _)| *t <= now) {
             frame = f.queue.pop_front();
         }
         c.notify_all();
