@@ -27,6 +27,7 @@ mod ini;
 mod jobs;
 mod keyeditor;
 mod keys;
+mod manpage;
 mod markdown;
 mod media;
 mod pane;
@@ -86,6 +87,10 @@ fn parse_args() -> Result<Args, String> {
         match flag.as_str() {
             "-h" | "--help" => {
                 println!("{USAGE}");
+                std::process::exit(0);
+            }
+            "--man" => {
+                print!("{}", manpage::render()); // fx --man > docs/fx.1
                 std::process::exit(0);
             }
             "--version" => {

@@ -1,6 +1,5 @@
 //! Filesystem model and operations.
 
-use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -93,12 +92,6 @@ pub struct Entry {
 const NO_SIZE: u64 = u64::MAX;
 
 impl Entry {
-    pub fn from_path(path: &Path) -> Entry {
-        let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let lst = fs::symlink_metadata(path).ok();
-        Self::filled(name, path.to_string_lossy().into_owned(), lst)
-    }
-
     fn filled(name: String, path: String, lst: Option<fs::Metadata>) -> Entry {
         let is_link = lst.as_ref().map_or(false, |m| m.file_type().is_symlink());
         let mut broken = lst.is_none();
@@ -438,9 +431,6 @@ pub fn is_special(m: &fs::Metadata) -> bool {
     let ft = m.file_type();
     ft.is_fifo() || ft.is_socket() || ft.is_block_device() || ft.is_char_device()
 }
-
-/// Remembered per (path -> value) for a short while.
-pub type Remember = HashMap<String, String>;
 
 #[cfg(test)]
 mod tests {

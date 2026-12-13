@@ -146,10 +146,6 @@ pub fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-pub fn char_len(s: &str) -> usize {
-    s.chars().count()
-}
-
 /// Left-justify to `n` characters (like str.ljust).
 pub fn ljust(s: &str, n: usize) -> String {
     let len = s.chars().count();

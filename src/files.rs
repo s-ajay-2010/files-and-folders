@@ -1208,7 +1208,7 @@ impl App {
     fn push_undo(&mut self, label: String, f: UndoFn) {
         self.files.undo.push((label, f));
         if self.files.undo.len() > 50 {
-            self.files.undo.remove(0);
+            drop(self.files.undo.remove(0)); // the oldest change can no longer be undone
         }
     }
 

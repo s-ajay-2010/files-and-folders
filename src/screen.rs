@@ -15,6 +15,7 @@ pub enum Color {
     #[default]
     Default,
     Idx(u8),
+    #[allow(dead_code)] // 24-bit colours: room for themes that use them
     Rgb(u8, u8, u8),
 }
 
@@ -136,13 +137,6 @@ impl Screen {
 
     fn idx(&self, y: i32, x: i32) -> usize {
         (y * self.cols + x) as usize
-    }
-
-    pub fn cell(&self, y: i32, x: i32) -> Option<&Cell> {
-        if y < 0 || x < 0 || y >= self.rows || x >= self.cols {
-            return None;
-        }
-        Some(&self.back[self.idx(y, x)])
     }
 
     /// Draw text at (y, x), clipped to the screen and to maxw columns.

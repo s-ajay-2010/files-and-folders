@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use crate::graphics::{Overlay, KITTY_DELETE_ALL, KITTY_FREE_ALL};
 use crate::hover::Hover;
-use crate::keys::display_key;
 use crate::screen::{str_width, Screen, Style, A_BOLD, A_DIM, A_ITALIC, A_REVERSE, A_UNDERLINE};
 use crate::term::{Event, MouseKind, Term, Waker};
 use crate::termcaps::TermCaps;
@@ -15,14 +14,6 @@ use crate::util::{center, ljust};
 /// modifiers: "text+bold+italic".
 pub type Seg = (String, String);
 pub type Line = Vec<Seg>;
-
-pub fn seg(text: impl Into<String>, role: &str) -> Seg {
-    (text.into(), role.to_string())
-}
-
-pub fn line_text(l: &Line) -> String {
-    l.iter().map(|(t, _)| t.as_str()).collect()
-}
 
 pub struct Ui {
     pub term: Term,
@@ -185,11 +176,6 @@ impl Ui {
     /// Text that clips to the screen and never fails.
     pub fn put(&mut self, y: i32, x: i32, s: &str, style: Style, maxw: Option<i32>) {
         self.screen.put(y, x, s, style, maxw);
-    }
-
-    pub fn put_role(&mut self, y: i32, x: i32, s: &str, role: &str) {
-        let st = self.role_style(role);
-        self.screen.put(y, x, s, st, None);
     }
 
     /// One rich row: segments of (text, role).
@@ -533,11 +519,3 @@ fn popup_loop(h: &mut dyn Host, title: &str, items: &[String], mut index: usize,
     }
 }
 
-pub fn keys_label(keys: &[String], empty: &str) -> String {
-    crate::keys::keys_label(keys, empty)
-}
-
-#[allow(dead_code)]
-pub fn pretty(k: &str) -> String {
-    display_key(k)
-}

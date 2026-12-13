@@ -79,7 +79,7 @@ impl Player {
             "sixel" => {
                 // real pixels at the terminal's own size (sixel isn't scaled), capped
                 // so the encoder keeps up with 30 fps
-                let (w, h) = Target::new((cols * cw).min(1280), (rows * ch).min(720)).size(vw, vh);
+                let (w, h) = Target::new((cols * cw).min(960), (rows * ch).min(540)).size(vw, vh);
                 (w - w % 2, (h - h % 6).max(6))
             }
             "iterm" => {

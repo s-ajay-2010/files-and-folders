@@ -129,6 +129,9 @@ fn selectors() -> &'static Selectors {
             ("entity.other.inherited-class", "syn_type"),
             ("support.function.builtin", "syn_type"),
             ("variable.language", "syn_type"),
+            ("keyword.operator.word", "syn_keyword"), // and, or, not, in, is
+            ("keyword.operator", "text"),             // + - = …: plain, like Pygments
+            ("punctuation", "text"),
             ("keyword", "syn_keyword"),
             ("storage", "syn_keyword"),
             ("markup.heading", "syn_keyword"),

@@ -129,7 +129,7 @@ impl Term {
         unsafe {
             WINCH_FD = winch_w;
             let mut sa: libc::sigaction = std::mem::zeroed();
-            sa.sa_sigaction = on_winch as usize;
+            sa.sa_sigaction = on_winch as *const () as usize;
             sa.sa_flags = libc::SA_RESTART;
             libc::sigaction(libc::SIGWINCH, &sa, std::ptr::null_mut());
         }
@@ -476,12 +476,6 @@ impl Term {
             }
         };
         Some(Event::Mouse(Mouse { x, y, kind }))
-    }
-
-    /// Bytes already received (e.g. typed ahead) are dropped.
-    pub fn flush_input(&mut self) {
-        self.buf.clear();
-        unsafe { libc::tcflush(0, libc::TCIFLUSH) };
     }
 
     #[allow(dead_code)]

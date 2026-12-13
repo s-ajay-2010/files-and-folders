@@ -29,8 +29,6 @@ const SINGLE_EXTS: &[&str] = &[".gz", ".bz2", ".xz", ".lzma", ".zst"];
 const SEVENZIP_EXTS: &[&str] = &[".7z", ".rar", ".iso", ".cab", ".deb", ".rpm", ".cpio", ".arj", ".lzh", ".wim",
     ".msi", ".dmg", ".vhd"];
 
-pub const PREVIEW_LIMIT: usize = 64 * 1024;
-
 pub fn ext_of(name: &str) -> String {
     let low = name.to_lowercase();
     for double in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.zstd"] {
