@@ -11,21 +11,22 @@ A terminal file explorer. It has:
 - git status marks and folder sizes
 - keybindings you can change, and colour themes
 
-It needs only Python 3.10 or later and its standard library (`curses`). So far it has been tested only on Python 3.14. Optional programs add more formats: see [Optional programs](#optional-programs).
+It is written in Rust: one program with no runtime to install, starting in about 10 ms. Picture decoding, syntax highlighting, archives and the video encoders are built in; optional programs add more formats: see [Optional programs](#optional-programs).
 
 ## Install
 
+You need a Rust toolchain (`cargo`, 1.80 or later) to build it:
+
 ```sh
-pipx install .                 # or: pip install --user .
-pipx install '.[all]'          # also install Pillow and Pygments
+cargo install --path .         # builds fx and puts it in ~/.cargo/bin
 fx [DIR]
-man fx                         # the manual page (docs/fx.1)
+man ./docs/fx.1                # the manual page
 ```
 
 Or run it from the source folder without installing:
 
 ```sh
-./bin/fx [DIR]
+./bin/fx [DIR]                 # builds target/release/fx the first time (and after changes)
 ln -s "$PWD/bin/fx" ~/.local/bin/fx   # put it on your PATH
 ```
 
@@ -33,11 +34,9 @@ ln -s "$PWD/bin/fx" ~/.local/bin/fx   # put it on your PATH
 
 | Program | Adds |
 |---|---|
-| Pillow or ImageMagick | more picture formats (only PNG/BMP/PPM work without either) |
-| Pygments | syntax highlighting for hundreds of languages (a built-in highlighter covers Python, JS/TS, shell, C/C++, Go, Rust and Java) |
+| ImageMagick (`magick` / `convert`) | rare picture formats: HEIC, AVIF, JPEG XL (PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM and TGA are built in) |
 | Poppler (`pdftotext`, `pdftoppm`) | better PDF text and page pictures |
 | FFmpeg (`ffmpeg`, `ffprobe`, `ffplay`) | video and audio previews and playback |
-| NumPy | real-pixel video in sixel terminals such as foot (without it, video there is drawn with coloured character cells) |
 | ripgrep (`rg`) | faster search inside files |
 | `7z` | 7z, rar and iso archives |
 | `git` | status marks and the branch name |
@@ -117,7 +116,7 @@ Mouse:
 - **Back** goes out to the parent folder (or out of an archive), with the folder you came from selected. In Help or Settings it returns to Files; in the reader, the picture/PDF viewers and the player it closes them; in popups it cancels.
 - **Forward** goes into the folder or archive under the pointer, or the selected one when the pointer isn't on one, so back then forward takes you back where you were.
 
-fx reads mouse reports itself (SGR format) rather than through ncurses, which only knows buttons 1–5 and would mistake these two buttons for a left click.
+fx reads mouse reports itself (SGR format), including these two buttons, which many terminal libraries mistake for a left click.
 
 **Hover:** moving the mouse over anything you can click highlights it, and an accent bar grows in at its left edge over about 0.1 s. That covers the file list, the tabs in the top bar, `sort:` in the status bar, the rows in Settings and Help, popup menus (sort, themes, renderer…), the finder's results and the welcome screen. The finder's results can now be clicked too (double-click to open). When the mouse moves on, the bar shrinks back out. The colours come from the theme's `hover` and `hover_accent` roles, which you can change in the Settings colour editor. Hovering doesn't move the selection unless you turn on Settings → *Mouse hover selects the file* (`hover_selects = yes`); then resting on a row for 0.15 s selects it.
 
@@ -165,7 +164,7 @@ Rendered Markdown wraps at 100 columns at most, for easier reading. Files over 8
 
 ## Previews of text, code and binary files
 
-- **Code** is coloured using the theme's `syn_*` colours: with Pygments when installed, otherwise with a built-in highlighter for common languages.
+- **Code** is coloured using the theme's `syn_*` colours, with the grammars of Sublime Text (built in, through syntect); a small built-in highlighter covers languages they don't include (fish, TypeScript, Kotlin).
 - **JSON** is pretty-printed, and **Markdown** is rendered: headings, lists, checkboxes, quotes, code blocks, emphasis and links.
 - **Binary files** show a hex dump.
 - Turn highlighting off with `highlight = no`.
@@ -200,7 +199,7 @@ fx picks the best way your terminal can draw pictures:
 |---|---|---|
 | **kitty graphics** | kitty, Ghostty, WezTerm, Konsole | real pixels, full colour |
 | **inline images** (iTerm2's protocol) | VS Code with `terminal.integrated.enableImages`, iTerm2, WezTerm | real pixels: PNG pictures and JPEG video frames that the terminal decodes itself |
-| **sixel** | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm, VS Code with `terminal.integrated.enableImages` | real pixels, 255 colours chosen per picture (with dithering when Pillow is installed) |
+| **sixel** | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm, VS Code with `terminal.integrated.enableImages` | real pixels, 255 colours chosen per picture, with dithering |
 | **true-colour blocks** | most modern terminals: VS Code, Alacritty, GNOME Terminal, … | quadrant characters (`▘▝▖▗▚▞▛…`): 2×2 pixels per cell in 24-bit colour |
 | **256-colour blocks** | anything else with colour | half blocks (`▀`): 1×2 pixels per cell, about 240 colour combinations at once |
 
@@ -221,9 +220,8 @@ With images enabled, fx sends pictures as PNG and video as JPEG frames, which VS
 
 | Decoder | Formats | Notes |
 |---|---|---|
-| Pillow (if installed) | almost all: PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, … | fastest; used first |
-| ImageMagick (`magick` / `convert`) | almost all, plus HEIC, AVIF, … if your build supports them | used when Pillow is missing |
-| built-in (standard library only) | PNG (not interlaced), BMP (24/32-bit), PPM/PGM | used when neither is installed; pictures over 4 megapixels are skipped |
+| built in (the `image` crate) | PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM, TGA | used first; EXIF rotation is applied |
+| ImageMagick (`magick` / `convert`) | almost all, plus HEIC, AVIF, JPEG XL … if your build supports them | used for formats the built-in decoder can't read |
 
 Pictures are decoded and encoded on a background thread, so moving through a folder of large photos never blocks. The pane shows "loading picture…" until each one is ready, and recent pictures are cached. Kitty pictures are sent to the terminal once and then only re-placed.
 
@@ -250,7 +248,7 @@ When the selected file is a PDF, the preview pane shows its page count, title an
 |---|---|
 | Poppler: `pdfinfo`, `pdftotext`, `pdftoppm` (or `pdftocairo`) | page count and metadata, text with layout, page pictures |
 | Ghostscript (`gs`) | page pictures when Poppler's renderers are missing |
-| built-in parser (standard library) | page count, title, author and text of simple PDFs when Poppler is missing |
+| built-in parser | page count, title, author and text of simple PDFs when Poppler is missing |
 
 ## Video and audio
 
@@ -271,7 +269,7 @@ How playback works:
 - `ffmpeg` decodes the video into frames sized for your terminal on a background thread, and `ffplay` plays the sound with no window.
 - One clock drives both. Frames that arrive late are dropped, so the picture keeps up with the sound.
 - In **kitty**, frames are real pixels (up to 800×450, 24 fps). When kitty runs on the same machine, frames go through shared memory (`/dev/shm`) instead of being encoded into the terminal stream. Over SSH they're sent inline.
-- In **sixel terminals** (foot, xterm, WezTerm, Konsole…), frames are real pixels too: up to 960×540 at 30 fps, at the terminal's own pixel size. `ffmpeg` picks a palette of 128 colours for each frame and dithers it; a few worker processes turn the frames into sixel with NumPy in parallel. The workers start while the video's preview is showing and stay up for the next video, so playback starts in about 0.2 s. Without NumPy, sixel terminals use half blocks.
+- In **sixel terminals** (foot, xterm, WezTerm, Konsole…), frames are real pixels too: up to 960×540 at 30 fps, at the terminal's own pixel size. `ffmpeg` picks a palette of 128 colours for each frame and dithers it, and fx encodes each frame to sixel in about 3 ms, so playback starts in about 0.15 s.
 - **Everywhere else**, frames are drawn with `▀` half blocks in 24-bit colour (256 colours if the terminal lacks it) at up to 30 fps.
 
 Video formats: `.mp4 .mkv .webm .mov .avi .wmv .flv .mpg .ts .m2ts .3gp .ogv …`. Audio formats: `.mp3 .flac .ogg .opus .m4a .aac .wav .wma .aiff .ape .mka .wv …`. Playback needs FFmpeg (`ffmpeg`, `ffprobe`; `ffplay` for sound). Without it, fx says so, and `o` still works.
@@ -282,8 +280,8 @@ Press **Enter** on an archive to browse it like a folder. The preview pane shows
 
 | Kind | Extensions | Needs |
 |---|---|---|
-| zip family | `.zip .jar .war .apk .whl .epub .cbz .xpi .docx .xlsx .pptx .odt .ods .odp …` | nothing (standard library) |
-| tar family | `.tar .tar.gz .tgz .tar.bz2 .tar.xz .txz .tar.zst` | nothing (zstd needs Python 3.14+) |
+| zip family | `.zip .jar .war .apk .whl .epub .cbz .xpi .docx .xlsx .pptx .odt .ods .odp …` | nothing |
+| tar family | `.tar .tar.gz .tgz .tar.bz2 .tar.xz .txz .tar.zst` | nothing |
 | single compressed file | `.gz .bz2 .xz .lzma .zst` | nothing |
 | 7-Zip | `.7z .rar .iso .cab .deb .rpm .cpio .arj .lzh .wim .msi .dmg` | the `7z` program |
 
@@ -389,63 +387,66 @@ If a config or keymap file has a mistake, fx shows a warning and carries on.
 
 ## Code layout
 
+The source is in `src/`, one module per job:
+
 | Module | What it does |
 |---|---|
-| `fx/app.py` | command-line arguments; runs the welcome screen, then the shell |
-| `fx/shell.py` | top bar and tabs; sends keys to the active tab; changes to the theme and keymap |
-| `fx/view.py` | base class for the tabs |
-| `fx/explorer.py` | Files tab: layout (one or two panes + preview), previews, mouse, viewing actions |
-| `fx/pane.py` | one folder list: location, entries, cursor, marks, filter, archives, history |
-| `fx/fileops.py` | file-changing actions: create, rename, bulk rename, copy/paste, trash, undo, compress, jobs |
-| `fx/navops.py` | find, search inside files, bookmarks, recent folders, back/forward |
-| `fx/finder.py` | the find popup |
-| `fx/search.py` | name index, fuzzy matching, search inside files (no curses) |
-| `fx/bookmarks.py` | bookmarks and recent folders, saved between runs |
-| `fx/trash.py` | freedesktop.org trash: move to trash, restore |
-| `fx/undo.py` | undo history |
-| `fx/jobs.py` | background copy / move / extract / compress with progress and cancel |
-| `fx/bulkrename.py` | validates and applies bulk renames (two-step, so swaps work) |
-| `fx/highlight.py` | syntax highlighting; rendered or raw JSON, CSV/TSV and Markdown for previews (no curses) |
-| `fx/markdown.py` | the Markdown renderer: blocks, inline styles, word wrap, tables (no curses) |
-| `fx/textview.py` | the full-screen reader |
-| `fx/gitstatus.py` | git status read in the background |
-| `fx/dirsize.py` | folder sizes added up in the background |
-| `fx/info.py` | the details shown by the info popup |
-| `fx/fishenv.py` | reads fish's variables and config, caelestia, zoxide and LS_COLORS (no curses) |
-| `fx/icons.py` | Nerd Font icons by file name and extension |
-| `fx/keyeditor.py` | Help tab: shortcut list and key editor (also used by the welcome screen) |
-| `fx/settings.py` | Settings tab: options and the colour list |
-| `fx/colors.py` | palette picker and colour editor popups |
-| `fx/welcome.py` | first-run setup screen |
-| `fx/ui.py` | shared drawing, prompts, popups and key capture |
-| `fx/hover.py` | the animated hover highlight, shared by every part of the UI |
-| `fx/keys.py` | actions, key names, presets, the `Keymap` class |
-| `fx/themes.py` | built-in themes, the `StyleSpec` style model, the curses `Painter` and palette swatches |
-| `fx/config.py` | loads and saves options, themes and keymap files |
-| `fx/ini.py` | updates INI files while keeping your comments |
-| `fx/fs.py` | listing, copying, moving and deleting files (no curses) |
-| `fx/preview.py` | text preview pane contents |
-| `fx/images.py` | picture decoders (Pillow, ImageMagick, built-in), sizing, colour matching, background loader (no curses) |
-| `fx/archives.py` | read-only zip / tar / single-file / 7z access, member entries, temporary extraction cache |
-| `fx/pdf.py` | PDF info, text and page pictures (Poppler, Ghostscript or a built-in parser) |
-| `fx/pdfview.py` | PDF preview and the full-screen page viewer |
-| `fx/errors.py` | the shared error type whose message previews show as-is |
-| `fx/media.py` | video/audio details (ffprobe), thumbnails, frame decoding and sound processes |
-| `fx/player.py` | the full-screen player: clock, frame dropping, seeking, volume, progress bar |
-| `fx/graphics.py` | picture renderers: kitty, sixel, true-colour quadrant blocks, 256-colour cells (no curses) |
-| `fx/termcaps.py` | asks the terminal at startup what it can draw |
+| `main.rs` | command-line arguments; sets up the terminal; runs the welcome screen, then the app |
+| `app.rs` | top bar and tabs; the main loop; sends keys to the active tab; theme and keymap changes |
+| `files.rs` | the Files tab: layout (one or two panes + preview), previews, mouse, and every file action (create, rename, bulk rename, copy/paste, trash, undo, compress, jobs, bookmarks, history) |
+| `pane.rs` | one folder list: location, entries, cursor, marks, filter, archives, history |
+| `finder.rs` | the find popup |
+| `search.rs` | name index, fuzzy matching, search inside files |
+| `bookmarks.rs` | bookmarks and recent folders, saved between runs |
+| `trash.rs` | freedesktop.org trash: move to trash, restore |
+| `jobs.rs` | background copy / move / extract / compress with progress and cancel |
+| `bulkrename.rs` | validates and applies bulk renames (two-step, so swaps work) |
+| `highlight.rs` | syntax highlighting (syntect, plus a small built-in highlighter); rendered or raw JSON and CSV/TSV |
+| `markdown.rs` | the Markdown renderer: blocks, inline styles, word wrap, tables |
+| `preview.rs` | preview pane contents: text, hex dumps, folders, archive summaries |
+| `textview.rs` | the full-screen reader |
+| `gitstatus.rs` | git status read in the background |
+| `dirsize.rs` | folder sizes added up in the background |
+| `info.rs` | the details shown by the info popup |
+| `fishenv.rs` | reads fish's variables and config, caelestia, zoxide and LS_COLORS |
+| `caelestia.rs` | follows caelestia scheme changes while fx runs |
+| `icons.rs` | Nerd Font icons by file name and extension |
+| `keyeditor.rs` | Help tab: shortcut list and key editor (also used by the welcome screen) |
+| `settings.rs` | Settings tab: options and the colour list |
+| `coloredit.rs` | palette picker and colour editor popups |
+| `welcome.rs` | first-run setup screen |
+| `ui.rs` | shared drawing, prompts, popups, key capture and picture overlays |
+| `screen.rs` | the cell buffer: only changed cells are sent to the terminal |
+| `term.rs` | raw mode, the alternate screen, reading keys and SGR mouse reports |
+| `termcaps.rs` | asks the terminal at startup what it can draw |
+| `hover.rs` | the animated hover highlight, shared by every part of the UI |
+| `keys.rs` | actions, key names, presets, the `Keymap` type |
+| `themes.rs` | built-in themes, the `StyleSpec` style model, the `Painter` and palette swatches |
+| `colors.rs` | colour matching (xterm-256) |
+| `config.rs` | loads and saves options, themes and keymap files |
+| `ini.rs` | reads INI files and updates them while keeping your comments |
+| `fs.rs` | entries, listing, sorting, creating, renaming and deleting files |
+| `images.rs` | picture decoding (built in, ImageMagick), sizing, and the background loader every preview uses |
+| `graphics.rs` | picture renderers: kitty, inline images, sixel, true-colour quadrant blocks, 256-colour cells |
+| `archives.rs` | read-only zip / tar / single-file / 7z access, temporary extraction, creating archives |
+| `pdf.rs` | PDF info, text and page pictures (Poppler, Ghostscript or a built-in parser) |
+| `pdfview.rs` | PDF preview and the full-screen page viewer |
+| `media.rs` | video/audio details (ffprobe), thumbnails, frame decoding and sound processes |
+| `player.rs` | the full-screen player: clock, frame dropping, seeking, volume, progress bar |
+| `manpage.rs` | the man page, generated from the key tables (`fx --man > docs/fx.1`) |
+| `util.rs` | small shared helpers: paths, times, error text, programs |
 
-To add an action, add it to `ACTIONS` and to each preset in `keys.py`, then write a `do_<action>` method on the Files view (`explorer.py`, or the `fileops.py` / `navops.py` mixins). Then run `tools/gen_manpage.py` to update the man page. A key the active tab doesn't use goes to the shell, which handles the actions for switching tabs and quitting.
+To add an action, add it to `ACTIONS` and to each preset in `keys.rs`, then handle it in `files_action` in `files.rs`. Then run `cargo run -- --man > docs/fx.1` to update the man page (a test checks it is current). A key the active tab doesn't use goes to the app, which handles the actions for switching tabs and quitting.
 
 ## Tests
 
 ```sh
-python -m unittest discover -s tests -t .
+cargo test --release
 ```
 
-- `tests/unit` covers the non-UI modules.
-- `tests/tui` drives fx in a pseudo-terminal and reads the screen with [pyte](https://pypi.org/project/pyte/) (`pip install pyte`; skipped without it). These tests use private config, state and trash folders and never touch yours.
-- Tests that need ffmpeg, git, Poppler, ripgrep or 7z are skipped when those programs are missing.
+- Unit tests live next to the code they test (`#[cfg(test)]` in each module).
+- `tests/tui_*.rs` drive the real program in a pseudo-terminal and read the screen with a terminal emulator ([vt100](https://crates.io/crates/vt100)), from key presses and mouse clicks to colours and the bytes of pictures and video frames. They use private config, state and trash folders and never touch yours.
+- Tests that need ffmpeg, git or zoxide pass without checking anything when those programs are missing.
 
 ## cd into the last directory on quit (fish)
 
