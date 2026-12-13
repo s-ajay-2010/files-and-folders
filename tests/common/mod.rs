@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+#[allow(unused_imports)]
 pub use vt100::Color;
 
 /// One fx at a time per test binary: the tests measure timings.
