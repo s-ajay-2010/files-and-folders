@@ -25,7 +25,7 @@ try:
 except ImportError:
     pyte = None
 
-FX_BIN = os.path.join(ROOT, "bin", "fx")
+FX_BIN = os.environ.get("FX_BIN") or os.path.join(ROOT, "bin", "fx")
 
 KEYS = {
     "<up>": "\x1bOA", "<down>": "\x1bOB", "<right>": "\x1bOC", "<left>": "\x1bOD",

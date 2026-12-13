@@ -1,0 +1,35 @@
+[package]
+name = "fx"
+version = "0.2.0"
+edition = "2021"
+description = "A terminal file explorer with picture, PDF and video previews, archives, search and a built-in player"
+license = "MIT"
+default-run = "fx"
+
+[[bin]]
+name = "fx"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+unicode-width = "0.2"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+flate2 = "1"
+tempfile = "3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = "0.4"
+bzip2 = "0.5"
+xz2 = "0.1"
+zstd = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm", "tga", "rayon"] }
+color_quant = "1"
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy", "parsing"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = true
