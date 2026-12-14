@@ -122,11 +122,22 @@ pub fn probe(path: &str) -> Result<MediaInfo, String> {
     Ok(info)
 }
 
+/// Containers with headers describe their streams up front: read only the
+/// start (about twice as fast). Raw streams (MPEG-TS, PS) need the full look.
+fn probe_speed(path: &str) -> &'static [&'static str] {
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "ts" | "m2ts" | "mts" | "mpg" | "mpeg" | "vob" | "m2v" | "h264" | "h265" | "hevc" => &[],
+        _ => &["-probesize", "1000000", "-analyzeduration", "0"],
+    }
+}
+
 fn probe_uncached(path: &str) -> Result<MediaInfo, String> {
     if !have_ffmpeg() {
         return Err("install ffmpeg to preview and play videos".into());
     }
     let out = Command::new("ffprobe")
+        .args(probe_speed(path))
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path])
         .stdin(Stdio::null())
         .output()
@@ -198,15 +209,29 @@ pub fn thumbnail(path: &str, info: &MediaInfo, long_side: u32) -> Result<String,
     if out.exists() {
         return Ok(out.to_string_lossy().into_owned());
     }
-    let mut args: Vec<String> = vec!["-v".into(), "error".into(), "-y".into(), "-threads".into(), "1".into()];
-    if !info.has_cover && info.duration > 0.0 {
-        // a frame ~10% in avoids black intros
-        args.extend(["-ss".into(), format!("{:.2}", (info.duration * 0.1).min(60.0))]);
+    let grab = |keyframes_only: bool| {
+        // Slice threads give the first frame soonest; decoding only key
+        // frames skips the work of reaching an exact time (3-4x faster).
+        let mut args: Vec<String> = vec!["-v".into(), "error".into(), "-y".into(), "-thread_type".into(), "slice".into()];
+        if keyframes_only {
+            args.extend(["-skip_frame".into(), "nokey".into()]);
+        }
+        if !info.has_cover && info.duration > 0.0 {
+            // a frame ~10% in avoids black intros
+            args.extend(["-ss".into(), format!("{:.2}", (info.duration * 0.1).min(60.0))]);
+        }
+        args.extend(["-i".into(), path.into(), "-map".into(), "0:v:0".into(), "-frames:v".into(), "1".into(), "-vf".into(),
+            format!("scale='if(gt(iw,ih),{long_side},-2)':'if(gt(iw,ih),-2,{long_side})'"), out.to_string_lossy().into_owned()]);
+        Command::new("ffmpeg").args(&args).stdin(Stdio::null()).output()
+    };
+    let ok = |r: &std::process::Output| r.status.success() && std::fs::metadata(&out).map(|m| m.len() > 0).unwrap_or(false);
+    let mut r = grab(true).map_err(|e| format!("ffmpeg failed ({})", crate::util::strerror(&e)))?;
+    if !ok(&r) {
+        // no key frame after that point (or a decoder that needs every frame)
+        r = grab(false).map_err(|e| format!("ffmpeg failed ({})", crate::util::strerror(&e)))?;
     }
-    args.extend(["-i".into(), path.into(), "-map".into(), "0:v:0".into(), "-frames:v".into(), "1".into(), "-vf".into(),
-        format!("scale='if(gt(iw,ih),{long_side},-2)':'if(gt(iw,ih),-2,{long_side})'"), out.to_string_lossy().into_owned()]);
-    let r = Command::new("ffmpeg").args(&args).stdin(Stdio::null()).output().map_err(|e| format!("ffmpeg failed ({})", crate::util::strerror(&e)))?;
-    if !r.status.success() || !out.exists() {
+    if !ok(&r) {
+        let _ = std::fs::remove_file(&out);
         let msg = String::from_utf8_lossy(&r.stderr).trim().lines().last().unwrap_or("could not read a frame").to_string();
         return Err(msg);
     }
@@ -268,7 +293,14 @@ impl FrameReader {
             FrameFormat::Jpeg => vec!["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"],
             FrameFormat::Rgb => vec!["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         };
-        let mut args: Vec<String> = vec!["-v".into(), "quiet".into(), "-nostdin".into(), "-ss".into(), format!("{start:.3}"), "-i".into(), path.into()];
+        let mut args: Vec<String> = vec!["-v".into(), "quiet".into(), "-nostdin".into()];
+        if start < 0.5 {
+            // From the start, fewer decoder threads show the first frame ~30-40%
+            // sooner and still decode 4K at 5x real time. After a seek ffmpeg must
+            // decode up to the time first, where all threads win.
+            args.extend(["-threads".into(), "4".into()]);
+        }
+        args.extend(["-ss".into(), format!("{start:.3}"), "-i".into(), path.into()]);
         if fmt == FrameFormat::Sixel {
             args.extend(["-filter_complex".into(), format!("[0:v:0]{vf}")]);
         } else {

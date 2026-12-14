@@ -255,6 +255,12 @@ impl Loader {
         None
     }
 
+    /// The cached result for key, without queueing anything.
+    pub fn peek(&self, key: &str) -> Option<Arc<Loaded>> {
+        let s = self.shared.0.lock().unwrap();
+        s.cache.iter().find(|(k, _)| k == key).map(|(_, r)| r.clone())
+    }
+
     #[allow(dead_code)]
     pub fn forget(&mut self) {
         self.shared.0.lock().unwrap().cache.clear();

@@ -535,7 +535,7 @@ pub mod tests {
             }
             rest[start..*i].parse::<usize>().unwrap()
         };
-        let mut put = |x: usize, band: usize, bits: u8, colour: usize, pixels: &mut Vec<Option<usize>>| {
+        let put = |x: usize, band: usize, bits: u8, colour: usize, pixels: &mut Vec<Option<usize>>| {
             assert!(x < w);
             for r in 0..6 {
                 if bits >> r & 1 == 1 {

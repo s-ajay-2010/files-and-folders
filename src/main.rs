@@ -55,7 +55,8 @@ const USAGE: &str = "usage: fx [-h] [--config FILE] [--welcome] [--choosedir FIL
 A small terminal file explorer.
 
 positional arguments:
-  directory          where to start (default: here)
+  directory          where to start (default: here); a file opens its
+                     folder with that file selected
 
 options:
   -h, --help         show this help message and exit
@@ -126,9 +127,20 @@ fn main() -> ExitCode {
         println!("{}", config::default_config_text());
         return ExitCode::SUCCESS;
     }
-    if !Path::new(&args.directory).is_dir() {
-        eprintln!("fx: not a directory: {}", args.directory);
-        return ExitCode::from(1);
+    // fx some/file opens its folder with the file selected
+    let mut select = None;
+    let mut directory = args.directory.clone();
+    let p = Path::new(&args.directory);
+    if !p.is_dir() {
+        if p.exists() || p.is_symlink() {
+            let abs = util::abspath(&args.directory);
+            let abs = Path::new(&abs);
+            directory = abs.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+            select = abs.file_name().map(|n| n.to_string_lossy().into_owned());
+        } else {
+            eprintln!("fx: no such file or directory: {}", args.directory);
+            return ExitCode::from(1);
+        }
     }
 
     let mut cfg = config::Config::load(args.config.as_deref());
@@ -165,7 +177,7 @@ fn main() -> ExitCode {
     let start = args.welcome || cfg.first_run || cfg.welcome;
     let go = !start || welcome::run(&mut ui, &mut cfg);
     if go {
-        let mut app = app::App::new(ui, cfg, &args.directory);
+        let mut app = app::App::new(ui, cfg, &directory, select);
         app.run();
         last_dir = Some(app.pane().cwd.clone());
         app.ui.close_graphics();

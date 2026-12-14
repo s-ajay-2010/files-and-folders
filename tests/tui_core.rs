@@ -124,3 +124,15 @@ fn first_run_welcome() {
     assert!(fx.wait_for("Files"));
     assert!(fx.config_text().contains("keymap = vim"));
 }
+
+#[test]
+fn starting_with_a_file_selects_it() {
+    let t = Tmp::new();
+    for i in 0..40 {
+        t.write(&format!("f{i:02}.txt"), format!("contents of file {i}\n"));
+    }
+    let mut fx = Fx::start(&t.path("f33.txt"), Opts::default());
+    fx.expect("contents of file 33"); // its preview: the cursor is on it
+    fx.press(&["j"]);
+    fx.expect("contents of file 34");
+}

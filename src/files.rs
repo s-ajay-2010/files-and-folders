@@ -527,10 +527,11 @@ impl App {
             let key = format!("text\0{}\0{}\0{hl}\0{cols}\0{rendered}", cur.path, cur.mtime());
             let e = cur.clone();
             let c = cols;
-            self.draw_scrolled(&cur, &key, move || match e.head(PREVIEW_BYTES) {
-                Ok(data) => Loaded::lines(crate::preview::rich_preview(&data, e.size(), &e.name, PREVIEW_LINES, hl, c as usize, rendered)),
+            let build = Arc::new(move |n: usize| match e.head(PREVIEW_BYTES) {
+                Ok(data) => Loaded::lines(crate::preview::rich_preview(&data, e.size(), &e.name, n, hl, c as usize, rendered)),
                 Err(err) => Loaded::lines(vec![vec![(err, "error".into())]]),
-            }, 1, px, cols, lh);
+            });
+            self.draw_scrolled(&cur, &key, build, 1, px, cols, lh);
         } else {
             let key = format!("{}\0{}\0{lh}\0{}", cur.path, cur.mtime(), self.pane().show_hidden);
             if self.files.dir_preview.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
@@ -575,16 +576,38 @@ impl App {
 
     /// A text preview that can scroll; the last row says where you are and,
     /// for Markdown/JSON/CSV, whether it's rendered or raw.
-    fn draw_scrolled(&mut self, e: &Entry, key: &str, build: impl FnOnce() -> Loaded + Send + 'static, y: i32, x: i32, cols: i32, rows: i32) {
+    /// A scrollable text preview. The lines on screen are built first (fast,
+    /// even for slow highlighting), then the rest of the file in the background.
+    #[allow(clippy::type_complexity)]
+    fn draw_scrolled(&mut self, e: &Entry, key: &str, build: Arc<dyn Fn(usize) -> Loaded + Send + Sync>, y: i32, x: i32, cols: i32, rows: i32) {
         if e.path != self.files.preview_for {
             self.files.preview_for = e.path.clone();
             self.files.preview_scroll = 0;
         }
-        let Some(result) = self.files.loader.request(key, build) else {
+        let quick_key = format!("{key}\0quick");
+        let quick_n = rows.max(1) as usize * 2;
+        let mut partial = false;
+        let result = match self.files.loader.peek(key) {
+            Some(full) => Some(full),
+            None => match self.files.loader.peek(&quick_key) {
+                Some(q) if q.lines.len() < quick_n || q.error.is_some() => Some(q), // that was the whole file
+                Some(q) => {
+                    partial = true;
+                    let b = build.clone();
+                    self.files.loader.request(key, move || b(PREVIEW_LINES)).or(Some(q))
+                }
+                None => {
+                    let b = build.clone();
+                    self.files.loader.request(&quick_key, move || b(quick_n))
+                }
+            },
+        };
+        let Some(result) = result else {
             let st = self.ui.style("dim");
             self.ui.put(y, x, "reading…", st, Some(cols));
             return;
         };
+        let partial = partial && result.lines.len() <= quick_n;
         let lines: Vec<Line> = match &result.error {
             Some(err) => vec![vec![(format!("no preview: {err}"), "dim".into())]],
             None => result.lines.clone(),
@@ -613,7 +636,7 @@ impl App {
             let mut right = String::new();
             if lines.len() > body {
                 let end = lines.len().min(start + body);
-                let more = if lines.len() >= PREVIEW_LINES { "+" } else { "" };
+                let more = if partial || lines.len() >= PREVIEW_LINES { "+" } else { "" };
                 right = format!("{}–{end} of {}{more}", start + 1, lines.len());
             }
             let gap = (cols as usize).saturating_sub(left.chars().count() + right.chars().count()).max(1);

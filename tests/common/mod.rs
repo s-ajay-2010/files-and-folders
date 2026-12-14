@@ -61,11 +61,13 @@ pub struct Opts {
     pub env: Vec<(String, String)>,
     pub config: Option<String>,
     pub home: Option<PathBuf>,
+    /// seconds to let fx draw before start() returns
+    pub settle: f64,
 }
 
 impl Default for Opts {
     fn default() -> Opts {
-        Opts { args: Vec::new(), cols: 100, rows: 30, env: Vec::new(), config: Some(VIM_CONFIG.into()), home: None }
+        Opts { args: Vec::new(), cols: 100, rows: 30, env: Vec::new(), config: Some(VIM_CONFIG.into()), home: None, settle: 0.8 }
     }
 }
 
@@ -142,7 +144,7 @@ impl Fx {
             _own_home: own,
             _guard: guard,
         };
-        fx.pump(0.8);
+        fx.pump(opts.settle);
         fx
     }
 
@@ -199,6 +201,12 @@ impl Fx {
             self.pump(wait);
         }
         self
+    }
+
+    /// Write bytes without waiting.
+    #[allow(dead_code)]
+    pub fn send(&mut self, text: &str) {
+        self.write(text.as_bytes());
     }
 
     pub fn typ(&mut self, text: &str) -> &mut Fx {

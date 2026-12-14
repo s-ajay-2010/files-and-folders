@@ -3,7 +3,7 @@
 fx \- terminal file explorer with previews, archives, search and a player
 .SH SYNOPSIS
 .B fx
-[\fB\-\-config\fR \fIFILE\fR] [\fB\-\-welcome\fR] [\fB\-\-choosedir\fR \fIFILE\fR] [\fB\-\-dump\-config\fR] [\fIDIRECTORY\fR]
+[\fB\-\-config\fR \fIFILE\fR] [\fB\-\-welcome\fR] [\fB\-\-choosedir\fR \fIFILE\fR] [\fB\-\-dump\-config\fR] [\fIDIRECTORY\fR | \fIFILE\fR]
 .SH DESCRIPTION
 fx is a file explorer for the terminal. The Files tab shows a folder (or two side by side) and a
 preview of the selected item: text with syntax highlighting, rendered Markdown, a hex dump of
@@ -13,6 +13,8 @@ folders, archives (read\-only), a full\-screen picture or PDF viewer, or plays v
 Deleting moves files to the trash and most changes can be undone. Copies and moves run in the
 background. The Help tab lists every key and lets you rebind them by pressing the new key; the
 Settings tab holds options and a colour editor.
+.PP
+Started with a file instead of a folder, fx opens the file's folder with that file selected.
 .SH OPTIONS
 .TP
 .BI \-\-config " FILE"

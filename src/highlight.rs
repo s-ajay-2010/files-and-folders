@@ -12,6 +12,8 @@ use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet
 use crate::ui::{Line, Seg};
 
 pub const MAX_CHARS: usize = 200_000;
+/// Lines longer than this (bytes) are shown without colours.
+const LONG_LINE: usize = 4096;
 
 /// 'Markdown', 'JSON', 'CSV' or 'TSV' when the file has a rendered form.
 pub fn rendered_kind(filename: &str) -> Option<&'static str> {
@@ -203,6 +205,11 @@ fn syntect_lines(text: &str, filename: Option<&str>, lang: Option<&str>, height:
     let mut out: Vec<Line> = Vec::new();
     // only parse what will be shown (plus a little, so multi-line strings start right)
     for raw in text.split('\n').take(height) {
+        if raw.len() > LONG_LINE {
+            // minified code: highlighting one huge line takes far too long
+            out.push(vec![(raw.to_string(), "text".into())]);
+            continue;
+        }
         let line = format!("{raw}\n");
         let ops = match state.parse_line(&line, ss) {
             Ok(ops) => ops,

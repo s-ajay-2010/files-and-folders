@@ -69,7 +69,7 @@ impl Host for App {
 }
 
 impl App {
-    pub fn new(ui: Ui, cfg: Config, start: &str) -> App {
+    pub fn new(ui: Ui, cfg: Config, start: &str, select: Option<String>) -> App {
         let files = Files::new(&ui, &cfg, start);
         let help = KeyEditor::new(&cfg, "Help & keybindings");
         let settings = Settings::new(&cfg);
@@ -79,7 +79,7 @@ impl App {
             let w = app.cfg.warnings[0].clone() + &more;
             app.files.msg = Msg { text: w, error: true };
         }
-        app.load(None, false);
+        app.load(select, false);
         let cwd = app.pane().cwd.clone();
         app.visited(&cwd);
         app
