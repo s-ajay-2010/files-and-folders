@@ -480,4 +480,4 @@ cargo test --release       # unit tests and terminal UI tests
 
 ## License
 
-MIT, as declared in `Cargo.toml`.
+MIT: see [LICENSE](LICENSE).
