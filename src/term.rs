@@ -227,15 +227,6 @@ impl Term {
         }
     }
 
-    /// Bytes are waiting (already read, or more arriving within `ms`).
-    fn more(&mut self, ms: u64) -> bool {
-        if !self.buf.is_empty() {
-            return true;
-        }
-        let (stdin, _, _) = self.wait(Some(ms as i64));
-        stdin && self.fill()
-    }
-
     /// The next event, or None when the time runs out (or another thread
     /// calls Waker::wake). `motion`: report mouse movement too.
     pub fn read_event(&mut self, timeout_ms: Option<u64>, motion: bool) -> Option<Event> {
@@ -478,10 +469,6 @@ impl Term {
         Some(Event::Mouse(Mouse { x, y, kind }))
     }
 
-    #[allow(dead_code)]
-    pub fn pending(&mut self) -> bool {
-        self.more(0)
-    }
 }
 
 static mut WINCH_FD: RawFd = -1;

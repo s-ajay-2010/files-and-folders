@@ -6,7 +6,6 @@
 use crate::app::{App, Handled, Msg};
 use crate::config::Config;
 use crate::keys::{description, display_key, keys_label, Keymap, ACTIONS};
-use crate::screen::Style;
 use crate::term::{Event, Mouse, MouseKind};
 use crate::ui::{popup_list, repaint_behind, Host, Ui};
 use crate::util::ljust;
@@ -498,5 +497,3 @@ pub fn run_standalone(ui: &mut Ui, cfg: &mut Config, title: &str) {
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: Style) {}

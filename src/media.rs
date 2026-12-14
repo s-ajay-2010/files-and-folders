@@ -351,14 +351,6 @@ impl FrameReader {
         f.done && f.queue.is_empty()
     }
 
-    /// Wait (up to `ms`) until the first frame is ready or the reader ends.
-    #[allow(dead_code)]
-    pub fn wait_first(&self, ms: u64) {
-        let (m, c) = &*self.shared;
-        let f = m.lock().unwrap();
-        let _ = c.wait_timeout_while(f, Duration::from_millis(ms), |f| f.queue.is_empty() && !f.done);
-    }
-
     pub fn stop(&self) {
         {
             let (m, c) = &*self.shared;

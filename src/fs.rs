@@ -1,7 +1,7 @@
 //! Filesystem model and operations.
 
 use std::fs;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -424,12 +424,6 @@ pub fn filemode(mode: u32) -> String {
 
 pub fn is_executable_file(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
-}
-
-#[allow(dead_code)]
-pub fn is_special(m: &fs::Metadata) -> bool {
-    let ft = m.file_type();
-    ft.is_fifo() || ft.is_socket() || ft.is_block_device() || ft.is_char_device()
 }
 
 #[cfg(test)]

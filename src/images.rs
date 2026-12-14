@@ -5,7 +5,7 @@
 //!   1. the image crate          (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, PNM, TGA)
 //!   2. ImageMagick (magick/convert), for everything else (HEIC, AVIF, JXL …)
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -261,10 +261,6 @@ impl Loader {
         s.cache.iter().find(|(k, _)| k == key).map(|(_, r)| r.clone())
     }
 
-    #[allow(dead_code)]
-    pub fn forget(&mut self) {
-        self.shared.0.lock().unwrap().cache.clear();
-    }
 }
 
 fn worker(shared: Arc<(Mutex<Shared>, Condvar)>, capacity: usize, waker: Option<crate::term::Waker>) {
@@ -300,9 +296,6 @@ fn worker(shared: Arc<(Mutex<Shared>, Condvar)>, capacity: usize, waker: Option<
         }
     }
 }
-
-#[allow(dead_code)]
-pub type Cache<T> = HashMap<String, T>;
 
 #[cfg(test)]
 mod tests {

@@ -253,19 +253,6 @@ pub fn group_name(gid: u32) -> String {
     }
 }
 
-/// Run a program and wait, with output discarded; true when it succeeded.
-#[allow(dead_code)]
-pub fn run_quiet(argv: &[&str]) -> bool {
-    std::process::Command::new(argv[0])
-        .args(&argv[1..])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
 /// Start a program in the background, detached, with no output.
 pub fn spawn_detached(argv: &[String], cwd: Option<&str>) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;

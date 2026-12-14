@@ -15,8 +15,6 @@ pub enum Color {
     #[default]
     Default,
     Idx(u8),
-    #[allow(dead_code)] // 24-bit colours: room for themes that use them
-    Rgb(u8, u8, u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -54,7 +52,6 @@ fn color_sgr(out: &mut Vec<u8>, c: Color, bg: bool) {
         Color::Idx(n) if n < 8 => out.extend_from_slice(format!(";{}{}", if bg { 4 } else { 3 }, n).as_bytes()),
         Color::Idx(n) if n < 16 => out.extend_from_slice(format!(";{}{}", if bg { 10 } else { 9 }, n - 8).as_bytes()),
         Color::Idx(n) => out.extend_from_slice(format!(";{};5;{}", if bg { 48 } else { 38 }, n).as_bytes()),
-        Color::Rgb(r, g, b) => out.extend_from_slice(format!(";{};2;{};{};{}", if bg { 48 } else { 38 }, r, g, b).as_bytes()),
     }
 }
 
@@ -189,17 +186,6 @@ impl Screen {
             col += w;
         }
         col - x
-    }
-
-    /// Change the style of cells without touching their text.
-    #[allow(dead_code)]
-    pub fn restyle(&mut self, y: i32, x: i32, n: i32, style: Style) {
-        for col in x.max(0)..(x + n).min(self.cols) {
-            if y >= 0 && y < self.rows {
-                let i = self.idx(y, col);
-                self.back[i].style = style;
-            }
-        }
     }
 
     /// The bytes that bring the terminal up to date with the back buffer.

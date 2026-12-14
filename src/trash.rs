@@ -10,7 +10,7 @@
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::util::{abspath, basename, dirname, strerror};
 
@@ -186,11 +186,6 @@ pub fn purge(item: &TrashedItem) -> Result<(), String> {
     crate::fs::remove_any(&item.trashed).map_err(|e| strerror(&e))?;
     let _ = fs::remove_file(&item.info);
     Ok(())
-}
-
-#[allow(dead_code)]
-pub fn exists(p: &Path) -> bool {
-    fs::symlink_metadata(p).is_ok()
 }
 
 #[cfg(test)]
