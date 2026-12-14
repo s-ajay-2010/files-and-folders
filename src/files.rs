@@ -997,6 +997,12 @@ impl App {
             "undo" => self.do_undo(),
             "compress" => self.do_compress(),
             "jobs" => self.do_jobs(),
+            "mark_all" => self.do_mark_all(),
+            "invert_marks" => self.do_invert_marks(),
+            "paste_link" => self.do_paste_link(),
+            "copy_path" => self.do_copy_path(),
+            "trash_bin" => self.do_trash_bin(),
+            "open_with" => self.do_open_with(),
             "edit" => {
                 if let Some(cur) = self.current() {
                     if !cur.is_dir {
@@ -1582,6 +1588,218 @@ impl App {
             }
         } else {
             self.files_info(format!("{label}: {state}{}", err.map(|e| format!(" ({e})")).unwrap_or_default()));
+        }
+    }
+
+    // ---------- marks, links, clipboard ----------
+    fn do_mark_all(&mut self) {
+        let p = self.pane_mut();
+        let all: Vec<String> = p.entries.iter().map(|e| e.path.clone()).collect();
+        if !all.is_empty() && all.iter().all(|x| p.marked.contains(x)) {
+            p.marked.clear();
+            self.files_info("Unmarked everything");
+        } else {
+            let n = all.len();
+            p.marked.extend(all);
+            self.files_info(format!("Marked {n} item(s)"));
+        }
+    }
+
+    fn do_invert_marks(&mut self) {
+        let p = self.pane_mut();
+        let all: Vec<String> = p.entries.iter().map(|e| e.path.clone()).collect();
+        for x in all {
+            if !p.marked.remove(&x) {
+                p.marked.insert(x);
+            }
+        }
+        let n = p.marked.len();
+        self.files_info(format!("{n} item(s) marked"));
+    }
+
+    fn do_paste_link(&mut self) {
+        let targets: Vec<String> = self.files.clipboard.iter().filter(|e| !e.in_archive()).map(|e| e.path.clone()).collect();
+        if targets.is_empty() {
+            self.files_error(if self.files.clipboard.is_empty() { "Clipboard is empty" } else { "Can't link to files inside an archive" });
+            return;
+        }
+        if self.read_only("make links") {
+            return;
+        }
+        let dest = self.pane().cwd.clone();
+        let (mut made, mut errors) = (Vec::new(), Vec::new());
+        for t in &targets {
+            let link = crate::fs::unique_dest(&dest, &basename(t));
+            match std::os::unix::fs::symlink(t, &link) {
+                Ok(()) => made.push(link),
+                Err(e) => errors.push(format!("{}: {}", basename(t), crate::util::strerror(&e))),
+            }
+        }
+        let n = made.len();
+        let first = made.first().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        if n > 0 {
+            self.push_undo(format!("link {n} item(s)"), Box::new(move || {
+                for l in &made {
+                    if std::fs::symlink_metadata(l).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+                        std::fs::remove_file(l).map_err(|e| crate::util::strerror(&e))?;
+                    }
+                }
+                Ok(())
+            }));
+        }
+        self.reload_keep_pane(self.files.active, true);
+        if first.is_some() {
+            self.pane_mut().select(first.as_deref());
+        }
+        let msg = format!("Linked {n} item(s){}", if n > 0 { self.undo_hint() } else { String::new() });
+        match errors.first() {
+            Some(e) => self.files_error(format!("{msg}; {e}")),
+            None => self.files_info(msg),
+        }
+    }
+
+    fn do_copy_path(&mut self) {
+        let sel = self.pane().selection();
+        if sel.is_empty() {
+            return;
+        }
+        let paths: Vec<String> = sel.iter().map(|e| e.path.clone()).collect();
+        let text = if paths.len() == 1 { paths[0].clone() } else { paths.iter().map(|p| crate::util::shell_quote(p)).collect::<Vec<_>>().join(" ") };
+        let what = if paths.len() == 1 { crate::util::short(&paths[0]) } else { format!("{} paths", paths.len()) };
+        match crate::util::copy_to_clipboard(&text) {
+            Some(_) => self.files_info(format!("Copied {what}")),
+            None => {
+                // no clipboard program: ask the terminal (OSC 52; foot, kitty, WezTerm, xterm…)
+                crate::term::write_all(crate::util::osc52(&text).as_bytes());
+                self.files_info(format!("Copied {what} (through the terminal)"));
+            }
+        }
+    }
+
+    // ---------- trash ----------
+    fn do_trash_bin(&mut self) {
+        loop {
+            let items = trash::list();
+            if items.is_empty() {
+                self.files_info("The trash is empty");
+                return;
+            }
+            let mut labels = vec![format!("Empty the trash ({} item(s))", items.len())];
+            for (it, when) in &items {
+                let when = when.replace('T', " ");
+                labels.push(format!("{}   {}   {}", basename(&it.original), crate::util::short(&dirname(&it.original)), when.get(..16).unwrap_or(&when)));
+            }
+            let title = "trash · Enter: restore or delete";
+            let Some(i) = popup_list(self, title, &labels, 1.min(labels.len() - 1), None) else { return };
+            repaint_behind(self);
+            if i == 0 {
+                if self.ui.confirm(&format!("Delete all {} item(s) in the trash for good?", items.len())) {
+                    let errors = items.iter().filter(|(it, _)| trash::purge(it).is_err()).count();
+                    if errors > 0 {
+                        self.files_error(format!("Emptied the trash; {errors} item(s) could not be deleted"));
+                    } else {
+                        self.files_info("Emptied the trash");
+                    }
+                }
+                return;
+            }
+            let (item, _) = &items[i - 1];
+            let name = basename(&item.original);
+            let choices = vec![format!("Restore to {}", crate::util::short(&dirname(&item.original))), "Delete forever".into()];
+            let pick = popup_list(self, &name, &choices, 0, None);
+            repaint_behind(self);
+            match pick {
+                Some(0) => {
+                    match trash::restore(item) {
+                        Ok(()) => {
+                            let back_here = dirname(&item.original) == self.pane().cwd;
+                            for p in 0..self.files.panes.len() {
+                                self.reload_keep_pane(p, true);
+                            }
+                            if back_here {
+                                self.pane_mut().select(Some(&name));
+                            }
+                            self.files_info(format!("Restored {name} to {}", crate::util::short(&dirname(&item.original))));
+                        }
+                        Err(e) => self.files_error(format!("Couldn't restore {name}: {e}")),
+                    }
+                    return;
+                }
+                Some(_) => {
+                    if self.ui.confirm(&format!("Delete {name} for good?")) {
+                        match trash::purge(item) {
+                            Ok(()) => self.files_info(format!("Deleted {name}")),
+                            Err(e) => self.files_error(format!("Couldn't delete {name}: {e}")),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ---------- open with ----------
+    fn do_open_with(&mut self) {
+        let sel = self.pane().selection();
+        let Some(first) = sel.first().cloned() else { return };
+        if first.in_archive() && first.is_dir {
+            self.files_error("Can't open a folder inside an archive with another program");
+            return;
+        }
+        let mut paths = Vec::new();
+        for e in &sel {
+            if let Some(p) = self.local_copy(e) {
+                paths.push(p);
+            }
+        }
+        if paths.is_empty() {
+            return;
+        }
+        let mime = crate::openwith::mime_type(&paths[0]).unwrap_or_default();
+        let all = crate::openwith::all_apps();
+        let (apps, default) = crate::openwith::apps_for(&mime, &all);
+        let mut labels: Vec<String> = apps
+            .iter()
+            .map(|a| format!("{}{}", a.name, if default.as_deref() == Some(a.id.as_str()) { "   (default)" } else { "" }))
+            .collect();
+        labels.push("All applications…".into());
+        labels.push("A command…".into());
+        let title = format!("open {} with{}", if paths.len() == 1 { first.name.clone() } else { format!("{} files", paths.len()) }, if mime.is_empty() { String::new() } else { format!(" · {mime}") });
+        let Some(i) = popup_list(self, &title, &labels, 0, None) else { return };
+        let app = if i < apps.len() {
+            apps[i].clone()
+        } else if i == apps.len() {
+            let names: Vec<String> = all.iter().map(|a| a.name.clone()).collect();
+            repaint_behind(self);
+            let Some(j) = popup_list(self, "all applications", &names, 0, None) else { return };
+            all[j].clone()
+        } else {
+            repaint_behind(self);
+            let Some(cmd) = self.ui.prompt("Command (the file goes at the end, or where {} is): ", "") else { return };
+            if cmd.trim().is_empty() {
+                return;
+            }
+            let quoted: Vec<String> = paths.iter().map(|p| crate::util::shell_quote(p)).collect();
+            let line = if cmd.contains("{}") { cmd.replace("{}", &quoted.join(" ")) } else { format!("{cmd} {}", quoted.join(" ")) };
+            let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+            self.run_external(&[sh, "-c".into(), line]);
+            return;
+        };
+        let cwd = self.pane().cwd.clone();
+        let mut failed = None;
+        for argv in crate::openwith::command_lines(&app, &paths) {
+            if argv.is_empty() {
+                continue;
+            }
+            if app.terminal {
+                self.run_external(&argv);
+            } else if let Err(e) = crate::util::spawn_detached(&argv, Some(&cwd)) {
+                failed = Some(crate::util::strerror(&e));
+            }
+        }
+        match failed {
+            Some(e) => self.files_error(format!("Couldn't start {}: {e}", app.name)),
+            None => self.files_info(format!("Opened {} with {}", if paths.len() == 1 { first.name.clone() } else { format!("{} files", paths.len()) }, app.name)),
         }
     }
 

@@ -133,6 +133,61 @@ pub fn restore(item: &TrashedItem) -> Result<(), String> {
     Ok(())
 }
 
+/// Undo quote(): %XX escapes back to bytes.
+pub fn unquote(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What is in the home trash, newest first: (item, deletion date as written).
+pub fn list() -> Vec<(TrashedItem, String)> {
+    let folder = home_trash();
+    let Ok(rd) = fs::read_dir(folder.join("info")) else { return Vec::new() };
+    let mut items = Vec::new();
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(".trashinfo") else { continue };
+        let Ok(text) = fs::read_to_string(e.path()) else { continue };
+        let (mut original, mut when) = (None, String::new());
+        for line in text.lines() {
+            if let Some(v) = line.strip_prefix("Path=") {
+                original = Some(unquote(v.trim()));
+            } else if let Some(v) = line.strip_prefix("DeletionDate=") {
+                when = v.trim().to_string();
+            }
+        }
+        let trashed = folder.join("files").join(stem);
+        let Some(original) = original else { continue };
+        if fs::symlink_metadata(&trashed).is_err() {
+            continue;
+        }
+        let original = if original.starts_with('/') { original } else { format!("/{original}") };
+        items.push((TrashedItem { original, trashed, info: e.path() }, when));
+    }
+    items.sort_by(|a, b| b.1.cmp(&a.1));
+    items
+}
+
+/// Remove an item from the trash for good.
+pub fn purge(item: &TrashedItem) -> Result<(), String> {
+    crate::fs::remove_any(&item.trashed).map_err(|e| strerror(&e))?;
+    let _ = fs::remove_file(&item.info);
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
@@ -155,7 +210,12 @@ mod tests {
         fs::write(&f, "again").unwrap();
         assert!(restore(&item).is_err());
         fs::remove_file(&f).unwrap();
+        let listed = list();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].0.original, item.original);
         restore(&item).unwrap();
         assert!(f.exists() && !item.info.exists());
+        assert!(list().is_empty());
+        assert_eq!(unquote("a%20b%2"), "a b%2");
     }
 }

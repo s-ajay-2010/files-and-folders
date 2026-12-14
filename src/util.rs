@@ -281,6 +281,53 @@ pub fn spawn_detached(argv: &[String], cwd: Option<&str>) -> std::io::Result<()>
     cmd.spawn().map(|_| ())
 }
 
+/// Put text on the system clipboard with wl-copy, xclip or xsel. Returns the
+/// program used, or None when there is none (then use OSC 52).
+pub fn copy_to_clipboard(text: &str) -> Option<&'static str> {
+    use std::io::Write;
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let x11 = std::env::var_os("DISPLAY").is_some();
+    let tools: [(&str, &[&str], bool); 3] = [
+        ("wl-copy", &[], wayland),
+        ("xclip", &["-selection", "clipboard"], x11),
+        ("xsel", &["--clipboard", "--input"], x11),
+    ];
+    for (prog, args, usable) in tools {
+        if !usable || which(prog).is_none() {
+            continue;
+        }
+        let child = std::process::Command::new(prog)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else { continue };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        if child.wait().map(|s| s.success()).unwrap_or(false) {
+            return Some(prog);
+        }
+    }
+    None
+}
+
+/// The OSC 52 sequence that asks the terminal itself to set the clipboard.
+pub fn osc52(text: &str) -> String {
+    use base64::Engine;
+    format!("\x1b]52;c;{}\x07", base64::engine::general_purpose::STANDARD.encode(text))
+}
+
+/// Quote a path for a shell when it needs it.
+pub fn shell_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+,:@%=".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +343,8 @@ mod tests {
         assert_eq!(center("ab", 7, '-'), "---ab--"); // like Python's str.center
         assert_eq!(splitlines("a\r\nb\rc\n"), vec!["a", "b", "c"]);
         assert_eq!(expand_tabs("a\tb", 4), "a   b");
+        assert_eq!(shell_quote("/a/b.txt"), "/a/b.txt");
+        assert_eq!(shell_quote("it's here"), "'it'\\''s here'");
+        assert_eq!(osc52("hi"), "\x1b]52;c;aGk=\x07");
     }
 }

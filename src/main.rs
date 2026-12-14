@@ -44,6 +44,7 @@ mod textview;
 mod themes;
 mod trash;
 mod ui;
+mod openwith;
 mod util;
 mod welcome;
 

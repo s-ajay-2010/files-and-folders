@@ -20,6 +20,7 @@ You need a Rust toolchain (`cargo`, 1.80 or later) to build it:
 ```sh
 cargo install --path .         # builds fx and puts it in ~/.cargo/bin
 fx [DIR]
+fx path/to/file                # opens its folder with the file selected
 man ./docs/fx.1                # the manual page
 ```
 
@@ -66,6 +67,11 @@ Nothing is saved until you choose **Start fx**. Esc on the first step leaves wit
 | `y` `x` `p` / `F5` `F6` `Ctrl-V` | copy, cut, paste: paste runs in the **background** with progress in the status bar |
 | `z` | **compress** the selection into `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` or `.tar` (the format comes from the name you type) |
 | `J` | list background jobs; Enter on a running one cancels it, and fx removes any half-copied file |
+| `B` | the **trash**: newest first; Enter on an item restores it to where it was (or deletes it for good); the first line empties the trash |
+| `P` | paste the copied files as **symbolic links** (undo removes them) |
+| `Y` | **copy the full path** to the clipboard (several marked: shell-quoted, on one line). Uses `wl-copy`, `xclip` or `xsel`, else asks the terminal (OSC 52) |
+| `Ctrl-A` / `*` | **mark everything** in the folder (again: unmark all) / **invert** the marks |
+| `O` | **open with…**: the applications installed for the file's type, the default first, then "All applications…" or "A command…" (`{}` stands for the file) |
 
 Bulk rename refuses a list with a different number of lines, duplicate names, or names that already exist, and changes nothing in that case.
 
@@ -393,12 +399,13 @@ The source is in `src/`, one module per job:
 |---|---|
 | `main.rs` | command-line arguments; sets up the terminal; runs the welcome screen, then the app |
 | `app.rs` | top bar and tabs; the main loop; sends keys to the active tab; theme and keymap changes |
-| `files.rs` | the Files tab: layout (one or two panes + preview), previews, mouse, and every file action (create, rename, bulk rename, copy/paste, trash, undo, compress, jobs, bookmarks, history) |
+| `files.rs` | the Files tab: layout (one or two panes + preview), previews, mouse, and every file action (create, rename, bulk rename, copy/paste, links, trash, undo, compress, jobs, bookmarks, history) |
+| `openwith.rs` | Open with…: reads installed `.desktop` applications and matches them to the file's MIME type |
 | `pane.rs` | one folder list: location, entries, cursor, marks, filter, archives, history |
 | `finder.rs` | the find popup |
 | `search.rs` | name index, fuzzy matching, search inside files |
 | `bookmarks.rs` | bookmarks and recent folders, saved between runs |
-| `trash.rs` | freedesktop.org trash: move to trash, restore |
+| `trash.rs` | freedesktop.org trash: move to trash, restore, list, empty |
 | `jobs.rs` | background copy / move / extract / compress with progress and cancel |
 | `bulkrename.rs` | validates and applies bulk renames (two-step, so swaps work) |
 | `highlight.rs` | syntax highlighting (syntect, plus a small built-in highlighter); rendered or raw JSON and CSV/TSV |

@@ -39,19 +39,25 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("other_pane", "Switch pane (opens a second pane)", "View"),
     ("toggle_dual", "One pane / two panes", "View"),
     ("mark", "Mark / unmark entry", "Files"),
+    ("mark_all", "Mark everything here (again: unmark all)", "Files"),
+    ("invert_marks", "Invert the marks", "Files"),
     ("new_file", "New file", "Files"),
     ("new_dir", "New directory", "Files"),
     ("rename", "Rename", "Files"),
     ("copy", "Copy (marked or current)", "Files"),
     ("cut", "Cut (marked or current)", "Files"),
     ("paste", "Paste into current directory", "Files"),
+    ("paste_link", "Paste as symbolic links", "Files"),
+    ("copy_path", "Copy the full path to the clipboard", "Files"),
     ("delete", "Move to trash", "Files"),
     ("delete_forever", "Delete permanently (asks to confirm)", "Files"),
     ("undo", "Undo last change", "Files"),
     ("compress", "Compress into an archive", "Files"),
     ("jobs", "Background jobs (progress, cancel)", "Files"),
+    ("trash_bin", "Trash: restore or delete items", "Files"),
     ("edit", "Open in $EDITOR", "Programs"),
     ("open_system", "Open with system default app", "Programs"),
+    ("open_with", "Open with… (choose an application)", "Programs"),
     ("shell", "Run a shell in this directory", "Programs"),
     ("next_tab", "Next tab", "fx"),
     ("prev_tab", "Previous tab", "fx"),
@@ -91,6 +97,7 @@ const VIM: Preset = &[
     ("delete_forever", &["X"]), ("undo", &["u"]), ("compress", &["z"]), ("jobs", &["J"]), ("edit", &["e"]),
     ("open_system", &["o"]), ("shell", &["!"]), ("next_tab", &["tab"]),
     ("prev_tab", &["shift-tab"]), ("help", &["?"]), ("settings", &["comma"]), ("quit", &["esc", "q", "Q"]),
+    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]),
 ];
 
 const CLASSIC: Preset = &[
@@ -109,6 +116,7 @@ const CLASSIC: Preset = &[
     ("jobs", &["J"]), ("edit", &["f4"]), ("open_system", &["f3"]),
     ("shell", &["ctrl-o"]), ("next_tab", &["tab"]), ("prev_tab", &["shift-tab"]),
     ("help", &["f1", "?"]), ("settings", &["f11", "ctrl-k"]), ("quit", &["esc", "f10", "q"]),
+    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]),
 ];
 
 pub fn preset(name: &str) -> Option<Preset> {
