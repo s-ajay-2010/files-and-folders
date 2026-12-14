@@ -1,464 +1,483 @@
-# fx — terminal file explorer
+# fx
 
-A terminal file explorer. It has:
+**A fast terminal file explorer with real previews.** Browse folders, read code and Markdown, look at pictures and PDFs, play video, and open archives, all without leaving the terminal.
 
-- previews of text (syntax-highlighted), Markdown, JSON, binary files (as a hex dump), pictures, PDFs and video
-- a built-in video and audio player
-- browsing inside archives
-- fuzzy file search and search inside files
-- bookmarks, and one or two panes, with mouse support
-- trash with undo, bulk rename and background copies
-- git status marks and folder sizes
-- keybindings you can change, and colour themes
+```
+ Files   Help ?   Settings ,   ~/projects/site
+  assets/                            │SITE
+  src/                               │━━━━
+  build.sh                       21B │
+  notes.txt                       5B │A small static site generator.
+  package.json                   34B │
+  README.md                     109B │Usage
+                                     │─────
+                                     │
+                                     │Markdown · rendered (M: raw)        1–8 of 10
+ -rw-r--r--  2026-12-14 16:34  109B                         6/6  sort:name  default
+```
 
-It is written in Rust: one program with no runtime to install, starting in about 10 ms. Picture decoding, syntax highlighting, archives and the video encoders are built in; optional programs add more formats: see [Optional programs](#optional-programs).
+- **Previews of everything:**
+  - syntax-highlighted code; rendered Markdown, JSON and CSV
+  - hex dumps of binary files
+  - pictures in real pixels (kitty, sixel, inline images) or colour blocks
+  - PDF pages, video thumbnails, and what is inside archives
+- **A built-in player** for video and audio, at up to 30 fps in sixel terminals such as foot.
+- **File management:**
+  - trash, with undo
+  - background copies with progress
+  - bulk rename in your editor
+  - compress, symlinks, Open with…
+- **Finding things:** fuzzy file search, search inside files (ripgrep), bookmarks, history, zoxide.
+- **Comfortable to use:**
+  - two panes
+  - full mouse support, including the side buttons and hover highlights
+  - vim or classic (F-key) keymaps, every key rebindable
+  - colour themes with a live editor
+- **Fits your setup:** it picks up fish colours and key bindings, eza icons, `LS_COLORS` and caelestia schemes.
+
+It is one Rust binary that starts in about 10 ms. Pictures, highlighting and archives are handled inside fx. FFmpeg, Poppler and a few other programs add more when they are installed.
+
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Files](#files)
+- [Finding things](#finding-things)
+- [Previews](#previews)
+- [Two panes and the mouse](#two-panes-and-the-mouse)
+- [Tabs, settings and keys](#tabs-settings-and-keys)
+- [Fitting in with your shell](#fitting-in-with-your-shell)
+- [Configuration](#configuration)
+- [All keys](#all-keys)
+- [Development](#development)
 
 ## Install
 
-You need a Rust toolchain (`cargo`, 1.80 or later) to build it:
+Building fx needs Rust 1.80 or later:
 
 ```sh
-cargo install --path .         # builds fx and puts it in ~/.cargo/bin
-fx [DIR]
-fx path/to/file                # opens its folder with the file selected
-man ./docs/fx.1                # the manual page
+git clone https://github.com/s-ajay-2010/files-and-folders
+cd files-and-folders
+cargo install --path .        # puts fx in ~/.cargo/bin
 ```
 
-Or run it from the source folder without installing:
+You can also run it straight from the source folder. `bin/fx` builds the binary the first time you run it, and again whenever the source changes:
 
 ```sh
-./bin/fx [DIR]                 # builds target/release/fx the first time (and after changes)
-ln -s "$PWD/bin/fx" ~/.local/bin/fx   # put it on your PATH
+./bin/fx
+ln -s "$PWD/bin/fx" ~/.local/bin/fx    # put it on your PATH
+```
+
+### Usage
+
+```sh
+fx                  # the current folder
+fx ~/Downloads      # another folder
+fx notes/todo.md    # a file: opens its folder with the file selected
+fx --welcome        # the setup screen again
+fx --dump-config    # print a commented config file
+man ./docs/fx.1     # the manual
 ```
 
 ### Optional programs
 
+fx works without any of these and tells you when something needs one.
+
 | Program | Adds |
 |---|---|
-| ImageMagick (`magick` / `convert`) | rare picture formats: HEIC, AVIF, JPEG XL (PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM and TGA are built in) |
-| Poppler (`pdftotext`, `pdftoppm`) | better PDF text and page pictures |
-| FFmpeg (`ffmpeg`, `ffprobe`, `ffplay`) | video and audio previews and playback |
+| FFmpeg (`ffmpeg`, `ffprobe`, `ffplay`) | video and audio previews and playback (`ffplay` for sound) |
+| Poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) | PDF text with layout and page pictures (a built-in parser reads simple PDFs) |
+| ImageMagick (`magick`) | HEIC, AVIF, JPEG XL and other rare picture formats |
 | ripgrep (`rg`) | faster search inside files |
-| `7z` | 7z, rar and iso archives |
+| `7z` | 7z, rar, iso and other archive formats |
 | `git` | status marks and the branch name |
-| `file` | file types in the info popup |
+| `file` | file types for the info popup and Open with… |
+| `wl-copy`, `xclip` or `xsel` | copying paths to the clipboard (otherwise the terminal does it via OSC 52) |
+| `zoxide` | the `Z` jump |
 
-## First run
+## Quick start
 
-The first time you start fx, a welcome screen walks you through three steps:
+The first run shows a welcome screen with three steps:
 
-1. **Keys**: pick a keymap. Each one shows its main shortcuts as you move through the list.
-   - `vim`: hjkl to move, single letters for commands
-   - `classic`: arrow keys and F-keys (F5 copy, F6 cut, F8 trash, F10 quit)
-   - any keymaps you've saved yourself
-2. **Theme**: pick a colour theme. The screen changes as you move through the list.
-3. **Ready**: choose whether to show hidden files and whether to show the welcome screen every time fx starts. You can also customise keys here, then start fx.
+1. **Keys:** choose a keymap. `vim` uses hjkl and single letters; `classic` uses arrows and F-keys.
+2. **Theme:** choose a colour theme. It previews as you move through the list.
+3. **Ready:** choose whether hidden files are shown.
 
-Nothing is saved until you choose **Start fx**. Esc on the first step leaves without saving. Run `fx --welcome` to see this screen again.
+Nothing is saved until you choose **Start fx**.
 
-## Working with files
+The keys you'll use most, in the vim keymap (classic in brackets):
+
+| Key | Does |
+|---|---|
+| `j` `k` / `h` `l` (arrows) | move / out of and into folders |
+| `Enter` | open: a folder, archive, picture, PDF, video, or your editor |
+| `/` | filter the list as you type |
+| `Ctrl-P` / `Ctrl-G` | find a file by name / search inside files |
+| `Space` | mark (then act on all marked files) |
+| `y` `x` `p` (`F5` `F6` `Ctrl-V`) | copy, cut, paste |
+| `D` (`F8`) / `u` | move to trash / undo |
+| `v` | read the file full screen |
+| `?` (`F1`) | every key, and rebind them |
+| `q` (`F10`) | quit |
+
+## Files
 
 | Key (vim / classic) | Action |
 |---|---|
-| `D` / `F8` | move to the **trash** (the same trash your desktop uses; `trash = no` deletes for good instead) |
+| `a` / `Ctrl-N`, `A` / `F7` | new file, new folder |
+| `R` / `F2` | rename. With two or more files marked, this is a **bulk rename**: the names open in `$EDITOR` one per line, and swaps like a↔b work |
+| `y` `x` `p` / `F5` `F6` `Ctrl-V` | copy, cut, paste. Large pastes run in the **background** with progress in the status bar |
+| `P` | paste as **symbolic links** |
+| `D` / `F8` | move to the **trash**, the same one your desktop uses (`trash = no` deletes for good instead) |
 | `X` | delete **permanently**, after you confirm |
-| `u` | **undo** the last trash, rename, bulk rename, new file, paste, move or compress |
-| `R` | rename; with two or more marked files, a **bulk rename**: their names open in `$EDITOR`, one per line, and fx renames them when you save (swaps like a↔b work) |
-| `y` `x` `p` / `F5` `F6` `Ctrl-V` | copy, cut, paste: paste runs in the **background** with progress in the status bar |
-| `z` | **compress** the selection into `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` or `.tar` (the format comes from the name you type) |
-| `J` | list background jobs; Enter on a running one cancels it, and fx removes any half-copied file |
-| `B` | the **trash**: newest first; Enter on an item restores it to where it was (or deletes it for good); the first line empties the trash |
-| `P` | paste the copied files as **symbolic links** (undo removes them) |
-| `Y` | **copy the full path** to the clipboard (several marked: shell-quoted, on one line). Uses `wl-copy`, `xclip` or `xsel`, else asks the terminal (OSC 52) |
-| `Ctrl-A` / `*` | **mark everything** in the folder (again: unmark all) / **invert** the marks |
-| `O` | **open with…**: the applications installed for the file's type, the default first, then "All applications…" or "A command…" (`{}` stands for the file) |
+| `u` | **undo**: trash, rename, bulk rename, new file, paste, move, link or compress |
+| `B` | browse the **trash**: restore items to where they were, delete them for good, or empty it |
+| `z` | **compress** into `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` or `.tar` (the name you type picks the format) |
+| `J` | background **jobs**. Enter cancels a running one, and half-copied files are removed |
+| `Space`, `Ctrl-A`, `*` | mark one, mark all (press again to unmark all), invert the marks |
+| `Y` | **copy the full path** to the clipboard. With several files marked, the paths are shell-quoted on one line |
+| `e` / `F4` | open in `$EDITOR` |
+| `o` / `F3` | open with the default application |
+| `O` | **Open with…**: the apps installed for this file type with the default first, then all applications, or a command (`{}` stands for the file) |
+| `!` / `Ctrl-O` | a shell in this folder |
+| `i` | **details**: type, size, dates, permissions, owner, link target, git state, and media / PDF / archive information |
 
-Bulk rename refuses a list with a different number of lines, duplicate names, or names that already exist, and changes nothing in that case.
+**Sorting:** `S`, or a click on `sort:` in the status bar, opens a menu:
+- name, A → Z or Z → A
+- date modified, newest or oldest first
+- size, largest or smallest first
+- type, by extension
 
-### Sorting
+Folders stay on top. The last item in the menu saves the current order as the default. `s` cycles through the sort orders and `r` reverses the order.
 
-`S` (or a click on `sort:` in the status bar) opens the **sort menu**: name (A → Z or Z → A), date modified (newest or oldest first), size (largest or smallest first) or type (by extension). Folders stay above files. The last item, **Make the current order the default**, saves it as `sort` / `sort_reverse` in the config, so every folder opens that way; **Settings → Default sort** does the same. `s` (`F9` in classic) cycles name → size → modified → type, and `r` (`Ctrl-R`) reverses the order.
+**Folder sizes:** `U` adds up every folder here in the background. Sorting by size does this automatically.
+
+**Git:** in a repository, each name gets a one-letter status mark and the status bar shows the branch. The marks are `M` modified, `A` added, `R` renamed, `D` deleted, `?` untracked, `!` ignored and `U` conflict. A folder shows the most important mark of anything inside it.
 
 ## Finding things
 
 | Key (vim / classic) | Action |
 |---|---|
-| `Ctrl-P` | **find files by name**: type a few letters of a name (fuzzy, e.g. `hlp` finds `helpers.py`); Enter jumps to the file |
-| `Ctrl-G` | **search inside files** (uses ripgrep when installed); Enter jumps to the file and shows the matching line |
-| Tab (in the finder) | switch between names and contents |
-| `m` / `Ctrl-D` | **bookmark** this folder under a letter (Backspace removes the bookmark) |
-| `'` / `Ctrl-B` | **go to**: press a bookmark letter, `1`–`9` for a recent folder, or Enter for the full list |
-| `H` / `L` (classic `Ctrl-U` / `Ctrl-Y`) | **back** / **forward** through the folders you've visited |
+| `Ctrl-P` | **find by name**, fuzzy: `hlp` finds `helpers.py`. Enter jumps to the file |
+| `Ctrl-G` | **search inside files** (uses ripgrep if installed). Enter jumps to the file and shows the matching line |
+| `Tab` (in the finder) | switch between names and contents |
+| `/` | filter the current folder |
+| `m` / `Ctrl-D` | **bookmark** this folder under a letter |
+| `'` / `Ctrl-B` | go to a bookmark letter, or `1`–`9` for a recent folder |
+| `H` `L` / `Ctrl-U` `Ctrl-Y` | **back** / **forward** through visited folders |
+| `Z` | jump with **zoxide**, like `cd words` |
 
-The finder skips `.git`, `node_modules`, `__pycache__`, virtualenvs and build folders, and hidden files unless they're shown. It indexes up to 200,000 entries. Bookmarks and recent folders are kept in `~/.local/state/fx/state.json`.
+The finder skips `.git`, `node_modules`, `__pycache__`, virtualenvs and build folders. It also skips hidden files unless they are shown. It indexes up to 200,000 entries.
 
-## Fitting in with your shell
+## Previews
 
-fx picks up your shell setup where it can:
+The right side shows the selected item. Previews are built in the background, so scrolling through a folder never waits.
 
-| From | What fx does with it |
-|---|---|
-| fish `fish_color_*`, `fish_pager_color_*` (universal variables, e.g. from `fish_config theme save`) | a **fish** theme with those colours: command colour for executables and code, quote colour for strings, the pager's selection colour for the cursor, and so on |
-| fish vi key bindings (`fish_key_bindings`, or `fish_vi_key_bindings` / `fish_hybrid_key_bindings` in `config.fish`) | the vim keymap is preselected on first run |
-| `eza --icons` / `exa --icons` / `lsd` in your fish config | **Nerd Font icons** in the file list (`icons = auto`); force with `icons = yes` / `no` |
-| caelestia (`~/.local/state/caelestia/scheme.json`) | a **caelestia** theme: Material primary, secondary and tertiary from the terminal palette (slots 16–18), so fx changes with your wallpaper scheme; file kinds use the same ANSI colours as eza. Preselected on first run |
-| caelestia scheme changes while fx is open | fx notices within a second (by watching caelestia's state files), re-sends the new colours to its terminal (inside tmux too, via passthrough), redraws everything, and says which scheme was applied. Turn off with `caelestia_live = no` |
-| zoxide | `Z` jumps like `cd words` (end the words with a space to pick from all matches), and folders you open in fx are added to zoxide (`zoxide = no` turns that off) |
-| `LS_COLORS` | file names coloured by type and extension, like `ls` (`ls_colors = no` to use the theme instead) |
+### Text and code
 
-The `default` theme also follows any terminal palette, because it only uses the 16 standard colours.
+- **Code** is highlighted with Sublime Text grammars (via syntect) in your theme's colours. The visible lines appear first and the rest of the file follows. Very long lines, such as minified files, are shown uncoloured.
+- **Markdown** is rendered:
+  - headings, lists and checkboxes, quotes
+  - code blocks highlighted in their language
+  - tables
+  - links
+- **JSON** is pretty-printed and **CSV/TSV** is shown as a table. `M` switches between rendered and raw.
+- **Binary files** show a hex dump.
+- `]` `[` scroll the preview a line and `}` `{` a page. The mouse wheel works too.
 
-## Two panes and the mouse
-
-`W` (classic `Ctrl-X`) shows two folders side by side, and `w` (`Ctrl-W`) switches between them. To copy across, copy (`y`) in one pane, switch, and paste (`p`). Paste always goes into the active pane.
-
-Mouse:
-- click selects (and focuses that pane), double-click opens, and the wheel scrolls
-- the Files / Help / Settings tabs are clickable
-- rows in Help and Settings act on a double-click, or on a click on the selected row
-- popup lists pick on click and close when you click outside them
-
-**Back and forward buttons** (the side buttons on many mice):
-- **Back** goes out to the parent folder (or out of an archive), with the folder you came from selected. In Help or Settings it returns to Files; in the reader, the picture/PDF viewers and the player it closes them; in popups it cancels.
-- **Forward** goes into the folder or archive under the pointer, or the selected one when the pointer isn't on one, so back then forward takes you back where you were.
-
-fx reads mouse reports itself (SGR format), including these two buttons, which many terminal libraries mistake for a left click.
-
-**Hover:** moving the mouse over anything you can click highlights it, and an accent bar grows in at its left edge over about 0.1 s. That covers the file list, the tabs in the top bar, `sort:` in the status bar, the rows in Settings and Help, popup menus (sort, themes, renderer…), the finder's results and the welcome screen. The finder's results can now be clicked too (double-click to open). When the mouse moves on, the bar shrinks back out. The colours come from the theme's `hover` and `hover_accent` roles, which you can change in the Settings colour editor. Hovering doesn't move the selection unless you turn on Settings → *Mouse hover selects the file* (`hover_selects = yes`); then resting on a row for 0.15 s selects it.
-
-fx asks the terminal to report mouse movement only while it has the screen. It stops while your editor or a shell runs, and when fx exits.
-
-Turn the mouse off in Settings (`mouse = no`) to let the terminal select text again.
-
-## Reading files: scrolling, rendered and raw
-
-The preview pane scrolls:
-- `]` / `[` move one line (also `Ctrl-E` / `Ctrl-Y` in the vim keymap), and `}` / `{` move a page.
-- The mouse wheel over the preview scrolls it too.
-- The bottom line of the preview shows where you are (`12–38 of 300`).
-- Moving to another file starts again from the top.
-
-**Rendered or raw:** Markdown is rendered, JSON is pretty-printed, and CSV/TSV is shown as an aligned table. Press `M` to switch between these and the raw source (still syntax-highlighted). The preview shows which mode you're in, for example `Markdown · rendered (M: raw)`. Set the starting mode in Settings → *Render Markdown / JSON / CSV* (`render_previews`).
-
-The Markdown renderer handles:
-- headings (both `#` and underlined styles)
-- paragraphs wrapped to the width, with hard line breaks
-- **bold**, *italic*, ~~strikethrough~~ and `code`
-- links (with their address shown dimmed), images and autolinks
-- nested, numbered and task lists (`[ ]` / `[x]`, or Nerd Font checkboxes when icons are on)
-- nested blockquotes
-- fenced and indented code, highlighted in its language
-- GitHub tables with column alignment, shrunk to fit
-- horizontal rules, YAML front matter, and HTML comments (hidden)
-
-**Full-screen reader:** `v` opens any text file full screen. **Enter** opens it for Markdown, JSON and CSV; for other text files, Enter still opens your editor.
+**Full-screen reader** (`v`, or Enter on Markdown, JSON or CSV):
 
 | Key | In the reader |
 |---|---|
-| `j` / `k`, ↑ / ↓, wheel | scroll a line |
-| Space / `f` / PgDn, `b` / PgUp | a page |
-| `d` / `u` | half a page |
-| `g` / `G` | top / bottom |
-| `w` | wrap long lines on / off (prose starts wrapped, code starts unwrapped) |
-| ← / → (`h` / `l`) | scroll sideways when not wrapping |
+| `j` `k`, `Space` `b`, `d` `u`, `g` `G` | line, page, half page, top / bottom |
+| `w` | wrap long lines on or off |
+| `←` `→` | scroll sideways |
 | `r` | rendered / raw |
-| `/`, `n` / `N` | search (case-sensitive only if you type a capital), next / previous; matches are highlighted |
-| `e` | edit the file (the reader reloads it afterwards) |
-| `q` / Esc | back |
+| `/` `n` `N` | search (case-sensitive only if you type a capital), next, previous |
+| `e` | edit (the reader reloads afterwards) |
+| `q` | back |
 
-Rendered Markdown wraps at 100 columns at most, for easier reading. Files over 8 MB show their first 8 MB, and files over 1 MB are shown without highlighting so the reader stays quick.
+### Pictures
 
-## Previews of text, code and binary files
+Built-in formats are PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM and TGA. EXIF rotation is applied. ImageMagick adds HEIC, AVIF, JPEG XL and other rare formats.
 
-- **Code** is coloured using the theme's `syn_*` colours, with the grammars of Sublime Text (built in, through syntect); a small built-in highlighter covers languages they don't include (fish, TypeScript, Kotlin).
-- **JSON** is pretty-printed, and **Markdown** is rendered: headings, lists, checkboxes, quotes, code blocks, emphasis and links.
-- **Binary files** show a hex dump.
-- Turn highlighting off with `highlight = no`.
+Enter shows a picture full screen, and `←` `→` step through the pictures in the folder.
 
-`i` shows **details** about the selected item: type, size (folder sizes included), dates, permissions, owner, link target, git state, and picture, PDF, video or archive details.
+fx asks the terminal what it can draw and picks the best way:
 
-`U` measures the **size of every folder** here, in the background, and shows it in the list. Sorting by size measures folders and sorts them by their contents.
-
-In a git repository, the list shows a one-letter **git status** next to each name (in the theme's `git_*` colours), and the status bar shows the branch. A folder takes the most important state of anything changed inside it:
-
-| Mark | Meaning |
-|---|---|
-| `M` | modified |
-| `A` | added |
-| `R` | renamed |
-| `D` | deleted |
-| `?` | new (untracked) |
-| `!` | ignored |
-| `U` | conflict |
-
-Turn this off with `git_status = no`.
-
-## Picture previews
-
-When the selected file is a picture, the preview pane shows it, with its size, format and decoder on the line above. Press **Enter** on a picture to view it full screen. There, `←` / `→` (or `j` / `k`, Space) step through the pictures in the folder, and any other key goes back. Press `e` to open the file in your editor instead.
-
-### Renderers
-
-fx picks the best way your terminal can draw pictures:
-
-| Renderer | Terminals | Quality |
+| Renderer | Terminals | Looks |
 |---|---|---|
-| **kitty graphics** | kitty, Ghostty, WezTerm, Konsole | real pixels, full colour |
-| **inline images** (iTerm2's protocol) | VS Code with `terminal.integrated.enableImages`, iTerm2, WezTerm | real pixels: PNG pictures and JPEG video frames that the terminal decodes itself |
-| **sixel** | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm, VS Code with `terminal.integrated.enableImages` | real pixels, 255 colours chosen per picture, with dithering |
-| **true-colour blocks** | most modern terminals: VS Code, Alacritty, GNOME Terminal, … | quadrant characters (`▘▝▖▗▚▞▛…`): 2×2 pixels per cell in 24-bit colour |
-| **256-colour blocks** | anything else with colour | half blocks (`▀`): 1×2 pixels per cell, about 240 colour combinations at once |
+| kitty graphics | kitty, Ghostty, WezTerm, Konsole | real pixels |
+| sixel | foot, xterm (`-ti vt340`), WezTerm, Konsole, mlterm | real pixels, 255 colours per picture |
+| inline images | iTerm2, WezTerm, VS Code (with `terminal.integrated.enableImages`) | real pixels |
+| true-colour blocks | most other modern terminals | 2×2 pixels per character cell |
+| 256-colour blocks | anything else | 1×2 pixels per character cell |
 
-At startup fx asks the terminal what it supports: a kitty graphics query, its cell size in pixels, and its device attributes (a `4` means sixel). It also checks `COLORTERM` for 24-bit colour. Inside tmux or screen, the pixel renderers are skipped. To see what fx found, or to choose a renderer yourself, go to **Settings → Picture renderer**, or set `image_renderer = auto | kitty | sixel | truecolor | 256` in `[options]`.
+Inside tmux or screen, only the colour-block renderers are used. To see what fx detected or to choose a renderer yourself, use Settings → *Picture renderer* (`image_renderer`).
 
-Pixel renderers draw pictures at their real size. Small pictures are enlarged smoothly up to 2×, then only in whole steps, so pixel art stays crisp. The block renderers sharpen pictures slightly after shrinking.
+### PDFs
 
-**VS Code's terminal:** for sharp pictures and smooth video, set these in VS Code's settings:
-
-```json
-"terminal.integrated.gpuAcceleration": "on",
-"terminal.integrated.enableImages": true
-```
-
-With images enabled, fx sends pictures as PNG and video as JPEG frames, which VS Code decodes itself. Without that setting fx has to draw with coloured character cells (pixelated), and with GPU acceleration off VS Code redraws those slowly (a few frames a second). In text mode fx only re-sends the rows of a video frame that changed.
-
-### Decoders
-
-| Decoder | Formats | Notes |
-|---|---|---|
-| built in (the `image` crate) | PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM, TGA | used first; EXIF rotation is applied |
-| ImageMagick (`magick` / `convert`) | almost all, plus HEIC, AVIF, JPEG XL … if your build supports them | used for formats the built-in decoder can't read |
-
-Pictures are decoded and encoded on a background thread, so moving through a folder of large photos never blocks. The pane shows "loading picture…" until each one is ready, and recent pictures are cached. Kitty pictures are sent to the terminal once and then only re-placed.
-
-To turn picture previews off, go to **Settings → Picture previews**, or set `image_previews = no`.
-
-## PDFs
-
-When the selected file is a PDF, the preview pane shows its page count, title and author, then page 1. Press **Enter** to open the page viewer:
+The preview shows the page count, title, author and page 1. Enter opens the page viewer:
 
 | Key | In the PDF viewer |
 |---|---|
-| `←` / `→` (`h` / `l`, Space, PgUp/PgDn) | previous / next page |
-| `g` / `G` | first / last page |
+| `←` `→`, `Space` | previous / next page |
+| `g` `G` | first / last page |
 | `t` | switch between the page picture and its text |
-| `j` / `k` | scroll the text (in page mode, change page) |
-| any other key | back to the file list |
 
-**Settings → PDF preview** chooses what you see first:
-- `auto` (the default) shows page pictures where the terminal displays real pixels (kitty, sixel), and text elsewhere, because a whole page in character blocks is too small to read.
-- `page` always shows the page picture.
-- `text` always shows the text.
+`pdf_preview = auto` shows page pictures on pixel terminals and text elsewhere. You can also set it to `page` or `text`.
 
-| Tool | Used for |
-|---|---|
-| Poppler: `pdfinfo`, `pdftotext`, `pdftoppm` (or `pdftocairo`) | page count and metadata, text with layout, page pictures |
-| Ghostscript (`gs`) | page pictures when Poppler's renderers are missing |
-| built-in parser | page count, title, author and text of simple PDFs when Poppler is missing |
+### Video and audio
 
-## Video and audio
-
-Videos show a frame from about 10% in, with resolution, length, codecs and frame rate on the line above. Audio files show their details and tags, and their embedded cover art if they have any. Press **Enter** to play inside fx:
+Videos show a frame from about 10% in, along with resolution, length, codec and frame rate. Audio files show their tags and cover art. Enter plays inside fx:
 
 | Key | While playing |
 |---|---|
-| Space | pause / resume (replay when finished) |
-| `←` / `→` (`h` / `l`) | back / forward 5 seconds |
-| `↓` / `↑` (`j` / `k`) | back / forward 30 seconds |
-| `m` | mute |
-| `-` / `+` | volume down / up |
-| `q` / Esc | back to the file list |
+| `Space` | pause / resume |
+| `←` `→` | 5 seconds back / forward |
+| `↓` `↑` | 30 seconds back / forward |
+| `m`, `-` `+` | mute, volume |
+| `q` | back |
 
-Press `o` instead to open the file in your desktop player.
+`ffmpeg` decodes frames sized to your terminal and `ffplay` plays the sound. Both follow one clock, and late frames are dropped so the picture keeps up with the sound.
 
-How playback works:
-- `ffmpeg` decodes the video into frames sized for your terminal on a background thread, and `ffplay` plays the sound with no window.
-- One clock drives both. Frames that arrive late are dropped, so the picture keeps up with the sound.
-- In **kitty**, frames are real pixels (up to 800×450, 24 fps). When kitty runs on the same machine, frames go through shared memory (`/dev/shm`) instead of being encoded into the terminal stream. Over SSH they're sent inline.
-- In **sixel terminals** (foot, xterm, WezTerm, Konsole…), frames are real pixels too: up to 960×540 at 30 fps, at the terminal's own pixel size. `ffmpeg` picks a palette of 128 colours for each frame and dithers it, and fx encodes each frame to sixel in about 3 ms, so playback starts in about 0.15 s.
-- **Everywhere else**, frames are drawn with `▀` half blocks in 24-bit colour (256 colours if the terminal lacks it) at up to 30 fps.
+| Terminal | Frames |
+|---|---|
+| sixel terminals (foot…) | real pixels, up to 960×540 at 30 fps |
+| kitty | real pixels, up to 800×450 at 24 fps, through shared memory when local |
+| other terminals | colour blocks at up to 30 fps |
 
-Video formats: `.mp4 .mkv .webm .mov .avi .wmv .flv .mpg .ts .m2ts .3gp .ogv …`. Audio formats: `.mp3 .flac .ogg .opus .m4a .aac .wav .wma .aiff .ape .mka .wv …`. Playback needs FFmpeg (`ffmpeg`, `ffprobe`; `ffplay` for sound). Without it, fx says so, and `o` still works.
+`o` opens the file in your desktop player instead.
 
-## Inside archives
+### Archives
 
-Press **Enter** on an archive to browse it like a folder. The preview pane shows how many files it holds, their total unpacked size, and its top-level contents.
+Enter browses an archive like a folder. Archives inside archives open too.
 
 | Kind | Extensions | Needs |
 |---|---|---|
-| zip family | `.zip .jar .war .apk .whl .epub .cbz .xpi .docx .xlsx .pptx .odt .ods .odp …` | nothing |
-| tar family | `.tar .tar.gz .tgz .tar.bz2 .tar.xz .txz .tar.zst` | nothing |
+| zip family | `.zip .jar .apk .whl .epub .cbz .docx .xlsx .odt …` | nothing |
+| tar family | `.tar .tar.gz .tgz .tar.bz2 .tar.xz .tar.zst` | nothing |
 | single compressed file | `.gz .bz2 .xz .lzma .zst` | nothing |
-| 7-Zip | `.7z .rar .iso .cab .deb .rpm .cpio .arj .lzh .wim .msi .dmg` | the `7z` program |
+| 7-Zip | `.7z .rar .iso .cab .deb .rpm .dmg …` | `7z` |
 
-Inside an archive:
-- Text files, pictures and PDFs preview as usual. Folders open with **Enter**, and **Backspace** / `h` goes back up and leaves the archive at the top. Archives inside archives open the same way, and the top bar shows the full path (for example `~/x/nested.zip/inner.zip/img`).
-- **Enter** or `e` on a file opens a *read-only temporary copy* in your editor. `o` opens it with the system default app.
-- To get files out, press `y` (on a file, a folder or marked entries), go to a real folder, and press `p`. Folders are extracted with everything in them.
-- Archives are never changed. Rename, delete, cut, paste and new file/folder are refused there with a message.
-- Member names containing `..` or a leading `/` are cleaned, so extracting can't write outside the folder you paste into. Encrypted members say "encrypted" instead of a preview.
+Archives are read-only. To take files out, copy them (`y`), go to a real folder and paste (`p`). Member names that would write outside that folder (`..`, a leading `/`) are cleaned up.
 
-Extracted temporary copies go in a private folder that is deleted when fx exits.
+## Two panes and the mouse
 
-## Tabs
+`W` (`Ctrl-X`) shows two folders side by side and `w` (`Ctrl-W`) switches between them. Paste always goes into the active pane, so to copy across you copy, switch panes, then paste.
 
-The top bar shows three tabs and the current directory:
+The mouse:
+- Click selects, double-click opens, and the wheel scrolls.
+- The tabs, `sort:`, Settings and Help rows, popup menus and finder results can all be clicked.
+- The **back and forward side buttons** go out to the parent folder and back in again, and close viewers and popups.
+- Anything clickable gets a hover highlight with a short animated accent bar.
+- `mouse = no` gives the mouse back to the terminal so you can select text.
 
-```
- Files   Help ?   Settings ,   ~/projects/fx
-```
+## Tabs, settings and keys
 
-- **Tab** / **Shift-Tab** cycle through the tabs. The key shown next to a tab opens it, and pressing that key again goes back to Files. In the classic keymap, Help is `F1` and Settings is `F11` or `Ctrl-K`.
-- **Esc** in Help or Settings goes back to Files. In Files, **Esc** quits fx. If a filter or marks are active, the first Esc clears them and the second quits. Esc inside a prompt or popup only cancels it.
-- To clear a filter and marks without quitting, press `c` (vim) or `Ctrl-L` (classic).
-- A `*` after a tab's name means it has unsaved changes. Switching tabs keeps them, and quitting asks first.
+The top bar has three tabs: **Files**, **Help** (`?` / `F1`) and **Settings** (`,` / `F11`). Tab and Shift-Tab cycle through them.
 
-## Settings and colours
+- **Settings** holds every option, saved as soon as you change it. It also has a **colour editor**: every part of the screen with a live sample, a palette picker, and saving as a new theme.
+- **Help** lists every action. Enter on one records a new key, `a` adds another key, `d` removes one, and `s` saves your keymap. If a key is already used, fx asks before moving it. It also won't let you leave Quit or Help without a key.
 
-The **Settings** tab has two sections.
+## Fitting in with your shell
 
-**General**: show hidden files, the default sort, show the welcome screen at startup, picture previews, picture renderer, PDF preview, keymap and colour theme. Changes are saved as soon as you make them.
-
-**Colours**: every part of the screen the current theme styles, each with a live sample:
-
-| Key | In the Colours list |
+| From | fx |
 |---|---|
-| `Enter` | open the colour editor for that part: foreground, background, bold, dim, underline, reverse, italic |
-| `f` / `b` | pick the foreground / background straight from the palette |
-| `x` | undo your changes to that colour |
-| `s` / `S` | save the theme / save it as a new theme |
+| fish colours (`fish_color_*`) | a **fish** theme in the same colours |
+| fish vi key bindings | the vim keymap is preselected on first run |
+| `eza --icons` / `lsd` in your fish config | Nerd Font icons (`icons = auto`, or `yes` / `no`) |
+| `LS_COLORS` | file names coloured like `ls` (`ls_colors = no` to use the theme) |
+| caelestia | a **caelestia** theme that follows wallpaper scheme changes live, inside tmux too (`caelestia_live`) |
+| zoxide | `Z` jumps, and folders you open are added to zoxide (`zoxide = no` turns that off) |
 
-The palette shows every colour your terminal supports (256 on most), 240 at a time. Move with the arrow keys, press `d` for the terminal's default colour, or press `n` to type a colour number. The whole interface updates as you edit, so you can see the result before saving.
-
-Built-in themes are never overwritten: saving changes to one asks for a new name (`my-nord`, for example). The result is saved in `config.ini` as a `[theme:NAME]` section that holds only the colours you changed.
-
-## Help and rebinding keys
-
-The **Help** tab (`?` with vim, `F1` with classic) lists every shortcut, grouped by what it does. The same tab lets you change them:
-
-| Key | In the help screen |
-|---|---|
-| `Enter` | rebind the selected action: press the new key and fx records it |
-| `a` | add another key to the action |
-| `d` | remove a key |
-| `u` / `R` | reset this action / reset every action to the keymap's preset |
-| `s` / `S` | save / save as a new keymap file |
-| `l` | load another keymap |
-| `Esc` | back to Files (unsaved changes are kept until you save or quit) |
-
-When you rebind a key, fx captures the key you press, so you never type a key name. If that key already belongs to another action, fx asks before moving it. Press Esc twice to bind Esc itself. fx won't save a keymap that leaves Quit or Help without a key.
-
-## Config files
-
-```
-~/.config/fx/
-  config.ini          options, custom themes, optional extra [keys]
-  keymaps/
-    work.ini          a saved keymap
-    laptop.ini        as many as you like; switch with `l` in help
-```
-
-To use a different set of files, pass `--config path/to/config.ini`. Keymaps are then read from a `keymaps/` folder next to that file.
-
-Each keymap file stores only the keys that differ from its preset:
-
-```ini
-[keymap]
-base = classic
-
-[keys]
-up   = n, up
-copy = none        ; unbind
-```
-
-To print a fully commented `config.ini` to start from, run `fx --dump-config`.
-
-### Colour themes
-
-Built-in themes: `default`, `gruvbox`, `nord`, `dracula`, `solarized`, `mono`. Switch with `t` (next theme) or `T` (choose from a list); in the classic keymap these are `Ctrl-T` and `F12`. The theme you pick is remembered.
-
-The easiest way to make your own theme is the Settings tab. To write one by hand, start from an existing theme and change some roles:
-
-```ini
-[theme:ocean]
-inherit = nord
-dir     = bold 39 on 17
-cursor  = underline        ; attributes only: added on top of the row's colours
-```
-
-A style is `[bold|dim|underline|reverse|italic] [FG] [on BG]`. A colour is `default`, a name (`red`, `bright-blue`, …) or a number from 0 to 255. On a terminal with only 8 colours, numbered colours fall back to one of the 8 basic colours (number mod 8).
-Roles: `header`, `tab`, `tab_active`, `status`, `text`, `dir`, `exec`, `link`, `broken`, `marked`, `cursor`, `dim`, `border`, `message`, `error`.
-
-If a config or keymap file has a mistake, fx shows a warning and carries on.
-
-## Code layout
-
-The source is in `src/`, one module per job:
-
-| Module | What it does |
-|---|---|
-| `main.rs` | command-line arguments; sets up the terminal; runs the welcome screen, then the app |
-| `app.rs` | top bar and tabs; the main loop; sends keys to the active tab; theme and keymap changes |
-| `files.rs` | the Files tab: layout (one or two panes + preview), previews, mouse, and every file action (create, rename, bulk rename, copy/paste, links, trash, undo, compress, jobs, bookmarks, history) |
-| `openwith.rs` | Open with…: reads installed `.desktop` applications and matches them to the file's MIME type |
-| `pane.rs` | one folder list: location, entries, cursor, marks, filter, archives, history |
-| `finder.rs` | the find popup |
-| `search.rs` | name index, fuzzy matching, search inside files |
-| `bookmarks.rs` | bookmarks and recent folders, saved between runs |
-| `trash.rs` | freedesktop.org trash: move to trash, restore, list, empty |
-| `jobs.rs` | background copy / move / extract / compress with progress and cancel |
-| `bulkrename.rs` | validates and applies bulk renames (two-step, so swaps work) |
-| `highlight.rs` | syntax highlighting (syntect, plus a small built-in highlighter); rendered or raw JSON and CSV/TSV |
-| `markdown.rs` | the Markdown renderer: blocks, inline styles, word wrap, tables |
-| `preview.rs` | preview pane contents: text, hex dumps, folders, archive summaries |
-| `textview.rs` | the full-screen reader |
-| `gitstatus.rs` | git status read in the background |
-| `dirsize.rs` | folder sizes added up in the background |
-| `info.rs` | the details shown by the info popup |
-| `fishenv.rs` | reads fish's variables and config, caelestia, zoxide and LS_COLORS |
-| `caelestia.rs` | follows caelestia scheme changes while fx runs |
-| `icons.rs` | Nerd Font icons by file name and extension |
-| `keyeditor.rs` | Help tab: shortcut list and key editor (also used by the welcome screen) |
-| `settings.rs` | Settings tab: options and the colour list |
-| `coloredit.rs` | palette picker and colour editor popups |
-| `welcome.rs` | first-run setup screen |
-| `ui.rs` | shared drawing, prompts, popups, key capture and picture overlays |
-| `screen.rs` | the cell buffer: only changed cells are sent to the terminal |
-| `term.rs` | raw mode, the alternate screen, reading keys and SGR mouse reports |
-| `termcaps.rs` | asks the terminal at startup what it can draw |
-| `hover.rs` | the animated hover highlight, shared by every part of the UI |
-| `keys.rs` | actions, key names, presets, the `Keymap` type |
-| `themes.rs` | built-in themes, the `StyleSpec` style model, the `Painter` and palette swatches |
-| `colors.rs` | colour matching (xterm-256) |
-| `config.rs` | loads and saves options, themes and keymap files |
-| `ini.rs` | reads INI files and updates them while keeping your comments |
-| `fs.rs` | entries, listing, sorting, creating, renaming and deleting files |
-| `images.rs` | picture decoding (built in, ImageMagick), sizing, and the background loader every preview uses |
-| `graphics.rs` | picture renderers: kitty, inline images, sixel, true-colour quadrant blocks, 256-colour cells |
-| `archives.rs` | read-only zip / tar / single-file / 7z access, temporary extraction, creating archives |
-| `pdf.rs` | PDF info, text and page pictures (Poppler, Ghostscript or a built-in parser) |
-| `pdfview.rs` | PDF preview and the full-screen page viewer |
-| `media.rs` | video/audio details (ffprobe), thumbnails, frame decoding and sound processes |
-| `player.rs` | the full-screen player: clock, frame dropping, seeking, volume, progress bar |
-| `manpage.rs` | the man page, generated from the key tables (`fx --man > docs/fx.1`) |
-| `util.rs` | small shared helpers: paths, times, error text, programs |
-
-To add an action, add it to `ACTIONS` and to each preset in `keys.rs`, then handle it in `files_action` in `files.rs`. Then run `cargo run -- --man > docs/fx.1` to update the man page (a test checks it is current). A key the active tab doesn't use goes to the app, which handles the actions for switching tabs and quitting.
-
-## Tests
-
-```sh
-cargo test --release
-```
-
-- Unit tests live next to the code they test (`#[cfg(test)]` in each module).
-- `tests/tui_*.rs` drive the real program in a pseudo-terminal and read the screen with a terminal emulator ([vt100](https://crates.io/crates/vt100)), from key presses and mouse clicks to colours and the bytes of pictures and video frames. They use private config, state and trash folders and never touch yours.
-- Tests that need ffmpeg, git or zoxide pass without checking anything when those programs are missing.
-
-## cd into the last directory on quit (fish)
+**cd on quit (fish):** with this function, quitting fx leaves your shell in the last folder you were in:
 
 ```sh
 cp extras/fx.fish ~/.config/fish/functions/
 ```
 
-With that function, `fx` in fish runs the explorer, and when you quit, your shell `cd`s to the folder you were in. It uses your own `cd`, so with `zoxide init fish --cmd cd` zoxide learns that folder too. The function runs an installed `fx` when there is one, or this repo's `bin/fx` otherwise.
+Other shells can do the same with `fx --choosedir FILE`. fx writes the last folder to FILE, and your shell `cd`s there.
+
+## Configuration
+
+```
+~/.config/fx/config.ini        options, your themes, extra [keys]
+~/.config/fx/keymaps/*.ini     saved keymaps (load with l in Help)
+~/.local/state/fx/state.json   bookmarks and recent folders
+```
+
+You can use another config file with `--config FILE`. `fx --dump-config` prints a commented config to start from.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `theme` | `default` | colour theme: `default`, `gruvbox`, `nord`, `dracula`, `solarized`, `mono`, `fish`, `caelestia`, or your own |
+| `keymap` | `vim` | `vim`, `classic`, or a saved keymap |
+| `show_hidden` | `no` | show dotfiles |
+| `sort`, `sort_reverse` | `name`, `no` | starting order: `name`, `size`, `modified` or `type` |
+| `image_previews` | `yes` | pictures in the preview pane |
+| `image_renderer` | `auto` | `kitty`, `iterm`, `sixel`, `truecolor` or `256` |
+| `pdf_preview` | `auto` | `page` or `text` |
+| `highlight` | `yes` | colour code, render Markdown and JSON |
+| `render_previews` | `yes` | start Markdown / JSON / CSV rendered (`M` toggles) |
+| `trash` | `yes` | delete moves to the trash |
+| `mouse` | `yes` | use the mouse |
+| `hover_selects` | `no` | resting the mouse on a row selects it |
+| `git_status` | `yes` | git marks and branch |
+| `icons` | `auto` | Nerd Font icons |
+| `ls_colors` | `yes` | colour names from `LS_COLORS` |
+| `zoxide` | `yes` | tell zoxide about folders you visit |
+| `caelestia_live` | `yes` | follow caelestia scheme changes |
+| `welcome` | `no` | show the welcome screen every time |
+
+**Your own theme:** start from one of the themes and change some roles:
+
+```ini
+[theme:ocean]
+inherit = nord
+dir     = bold 39 on 17
+cursor  = underline
+```
+
+A style is `[bold|dim|underline|reverse|italic] [FG] [on BG]`. A colour is `default`, a name (`red`, `bright-blue`…) or a number from 0 to 255. The roles are:
+- screen parts: `header` `tab` `tab_active` `status` `text` `dir` `exec` `link` `broken` `marked` `cursor` `dim` `border` `message` `error`
+- code: `syn_keyword` `syn_string` `syn_comment` `syn_number` `syn_func` `syn_type`
+- git: `git_modified` `git_new` `git_ignored`
+- mouse: `hover` `hover_accent`
+
+**Extra keys:** add `action = key, key` lines under `[keys]`, or `action = none` to unbind. Key names are single characters, `ctrl-x`, `f1`–`f12`, `enter`, `esc`, `tab`, `space`, `comma` and so on. A mistake in a config file shows a warning and fx carries on.
+
+## All keys
+
+Every action and its default keys. Change them in the Help tab.
+
+**Navigation**
+
+| Action | vim | classic |
+|---|---|---|
+| Move down | `j` `↓` | `↓` |
+| Move up | `k` `↑` | `↑` |
+| Go to top | `g` `Home` | `Home` |
+| Go to bottom | `G` `End` | `End` |
+| Page down | `PgDn` `Ctrl-F` `Ctrl-D` | `PgDn` |
+| Page up | `PgUp` `Ctrl-B` `Ctrl-U` | `PgUp` |
+| Open directory or file | `l` `Enter` `→` | `Enter` `→` |
+| Go to parent directory | `h` `←` `Backspace` | `Backspace` `←` |
+| Go to home directory | `~` | `~` |
+| Back to the previous folder | `H` | `Ctrl-U` |
+| Forward again | `L` | `Ctrl-Y` |
+| Find files by name (fuzzy) | `Ctrl-P` | `Ctrl-P` |
+| Search inside files | `Ctrl-G` | `Ctrl-G` |
+| Bookmark this folder | `m` | `Ctrl-D` |
+| Bookmarks and recent folders | `'` | `Ctrl-B` |
+| Jump with zoxide (folders you use most) | `Z` | `Z` |
+
+**View**
+
+| Action | vim | classic |
+|---|---|---|
+| Filter entries | `/` | `/` `Ctrl-F` |
+| Clear filter and marks | `c` | `Ctrl-L` |
+| Show / hide hidden files | `.` | `.` |
+| Read the file full screen (scroll, search) | `v` | `v` |
+| Markdown / JSON / CSV: rendered or raw | `M` | `M` |
+| Scroll the preview down | — | — |
+| Scroll the preview up | `[` `Ctrl-Y` | `[` |
+| Scroll the preview a page down | `}` | `}` |
+| Scroll the preview a page up | `{` | `{` |
+| Sort by… (name, date, size, type) | `S` | `S` |
+| Cycle sort: name / size / modified / type | `s` | `F9` |
+| Reverse sort order | `r` | `Ctrl-R` |
+| Next colour theme | `t` | `Ctrl-T` |
+| Choose a colour theme | `T` | `F12` |
+| Details about the selected item | `i` | `i` |
+| Calculate folder sizes | `U` | `U` |
+| Switch pane (opens a second pane) | `w` | `Ctrl-W` |
+| One pane / two panes | `W` | `Ctrl-X` |
+
+**Files**
+
+| Action | vim | classic |
+|---|---|---|
+| Mark / unmark entry | `Space` | `Ins` `Space` |
+| Mark everything here (again: unmark all) | `Ctrl-A` | `Ctrl-A` |
+| Invert the marks | `*` | `*` |
+| New file | `a` | `Ctrl-N` |
+| New directory | `A` | `F7` |
+| Rename | `R` | `F2` |
+| Copy (marked or current) | `y` | `F5` |
+| Cut (marked or current) | `x` | `F6` |
+| Paste into current directory | `p` | `Ctrl-V` |
+| Paste as symbolic links | `P` | `P` |
+| Copy the full path to the clipboard | `Y` | `Y` |
+| Move to trash | `D` | `F8` `Del` |
+| Delete permanently (asks to confirm) | `X` | `X` |
+| Undo last change | `u` | `u` |
+| Compress into an archive | `z` | `z` |
+| Background jobs (progress, cancel) | `J` | `J` |
+| Trash: restore or delete items | `B` | `B` |
+
+**Programs**
+
+| Action | vim | classic |
+|---|---|---|
+| Open in $EDITOR | `e` | `F4` |
+| Open with system default app | `o` | `F3` |
+| Open with… (choose an application) | `O` | `O` |
+| Run a shell in this directory | `!` | `Ctrl-O` |
+
+**fx**
+
+| Action | vim | classic |
+|---|---|---|
+| Next tab | `Tab` | `Tab` |
+| Previous tab | `Shift-Tab` | `Shift-Tab` |
+| Help and keybindings tab | `?` | `F1` `?` |
+| Settings tab (options and colours) | `,` | `F11` `Ctrl-K` |
+| Quit | `Esc` `q` `Q` | `Esc` `F10` `q` |
+
+## Development
+
+```sh
+cargo build --release      # target/release/fx
+cargo test --release       # unit tests and terminal UI tests
+```
+
+- **Unit tests** sit next to the code they test.
+- **`tests/tui_*.rs`** run the real program in a pseudo-terminal and read the screen with a terminal emulator ([vt100](https://crates.io/crates/vt100)). They check key presses, mouse clicks, colours and the bytes of pictures and video frames. They use private config, state and trash folders and never touch yours. Tests that need ffmpeg, git or zoxide are skipped quietly when those programs are missing.
+- **`tests/tui_robustness.rs`** feeds fx broken, hostile and unreadable files: corrupt pictures and archives, a FIFO, symlink loops, escape codes in file names, and more.
+- **`tests/perf_previews.rs`** times previews from launch:
+
+  ```sh
+  cargo test --release --test perf_previews -- --ignored --nocapture
+  ```
+
+**Adding an action:**
+1. Add it to `ACTIONS` and to both presets in `src/keys.rs`.
+2. Handle it in `files_action` in `src/files.rs`.
+3. Regenerate the man page with `cargo run --release -- --man > docs/fx.1`. A test checks that it is current.
+
+### Code layout
+
+| Module | Role |
+|---|---|
+| `main.rs`, `app.rs` | arguments, terminal setup, the main loop, tabs |
+| `files.rs`, `pane.rs` | the Files tab: panes, previews, every file action |
+| `preview.rs`, `highlight.rs`, `markdown.rs`, `textview.rs` | text previews, syntax highlighting, Markdown, the reader |
+| `images.rs`, `graphics.rs` | picture decoding, the background loader, kitty / sixel / inline / block renderers |
+| `pdf.rs`, `pdfview.rs` | PDF info, text, pages, and the viewer |
+| `media.rs`, `player.rs` | ffprobe, thumbnails, frame decoding, sound, and the player |
+| `archives.rs` | reading zip / tar / compressed / 7z, extracting, creating |
+| `fs.rs`, `trash.rs`, `jobs.rs`, `bulkrename.rs` | listing and sorting, the freedesktop trash, background jobs, bulk rename |
+| `finder.rs`, `search.rs`, `bookmarks.rs` | fuzzy find, search inside files, bookmarks and history |
+| `openwith.rs` | `.desktop` applications for Open with… |
+| `gitstatus.rs`, `dirsize.rs`, `info.rs` | git marks, folder sizes, the details popup |
+| `ui.rs`, `screen.rs`, `term.rs`, `termcaps.rs`, `hover.rs` | drawing, popups, the cell buffer, raw input and mouse, terminal detection, hover |
+| `keys.rs`, `keyeditor.rs`, `settings.rs`, `coloredit.rs`, `welcome.rs` | keymaps, the Help tab, Settings, the colour editor, first run |
+| `config.rs`, `ini.rs`, `themes.rs`, `colors.rs` | config files (comments kept), themes, colour matching |
+| `fishenv.rs`, `caelestia.rs`, `icons.rs` | shell integration and icons |
+| `manpage.rs`, `util.rs` | the man page generator and small helpers |
+
+## License
+
+MIT, as declared in `Cargo.toml`.
