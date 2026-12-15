@@ -1,5 +1,6 @@
-//! A grid of the pictures in a folder. Thumbnails are made by a few worker
-//! threads, the visible ones first, with the same renderers as previews.
+//! A grid of the pictures and videos in a folder. Thumbnails are made by a
+//! few worker threads, the visible ones first, with the same renderers as
+//! previews (videos: a frame from about 10% in, like their preview).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +19,7 @@ const TILE_ROWS: i32 = 10;
 struct Job {
     key: String,
     path: String,
+    video: bool,
     mode: &'static str,
     cols: i32,
     rows: i32,
@@ -59,7 +61,7 @@ impl Pool {
                         s = shared.1.wait(s).unwrap();
                     }
                 };
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::graphics::build(&job.path, job.mode, job.cols, job.rows, job.cell_px, job.colors)))
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| thumbnail(&job)))
                     .unwrap_or_else(|_| Err("can't read this picture".into()));
                 let mut s = shared.0.lock().unwrap();
                 s.working.remove(&job.key);
@@ -88,6 +90,24 @@ impl Pool {
         let s = self.shared.0.lock().unwrap();
         !s.queue.is_empty() || !s.working.is_empty()
     }
+}
+
+/// Render a job's thumbnail: a picture as it is, a video by one of its frames.
+fn thumbnail(job: &Job) -> Result<Picture, String> {
+    let picture = if job.video {
+        let (cw, ch) = job.cell_px.unwrap_or((8, 16));
+        let long_side = (job.cols as u32 * cw).max(job.rows as u32 * ch);
+        let info = crate::media::probe(&job.path)?;
+        crate::media::thumbnail(&job.path, &info, long_side)?
+    } else {
+        job.path.clone()
+    };
+    crate::graphics::build(&picture, job.mode, job.cols, job.rows, job.cell_px, job.colors)
+}
+
+/// What the grid shows: pictures, and videos when FFmpeg is there to read them.
+fn in_grid(e: &Entry) -> bool {
+    !e.is_dir && !e.broken() && (crate::images::is_image(&e.name) || (crate::media::is_video(&e.name) && crate::media::have_ffmpeg()))
 }
 
 impl Drop for Pool {
@@ -131,7 +151,8 @@ impl Grid {
             .iter()
             .filter_map(|e| {
                 let path = e.local_path().ok()?;
-                Some(Job { key: Self::key(e, mode, bw, bh, cell_px, colors), path, mode, cols: bw, rows: bh, cell_px, colors })
+                let video = crate::media::is_video(&e.name);
+                Some(Job { key: Self::key(e, mode, bw, bh, cell_px, colors), path, video, mode, cols: bw, rows: bh, cell_px, colors })
             })
             .collect();
         self.pool.want(jobs);
@@ -155,7 +176,7 @@ impl Grid {
         app.ui.begin_frame();
         app.ui.erase();
         let (h, w) = app.ui.size();
-        let title = format!(" {}   picture {} of {}", crate::util::short(&app.pane().cwd), self.index + 1, self.pics.len());
+        let title = format!(" {}   {} of {}", crate::util::short(&app.pane().cwd), self.index + 1, self.pics.len());
         app.ui.bar(0, &title, "header");
         let tw = w / across as i32;
         let dim = app.ui.style("dim");
@@ -179,7 +200,8 @@ impl Grid {
                 }
                 app.ui.put(y + TILE_ROWS - 1, x, &format!("╰{}╯", "─".repeat(inner)), accent, None);
             }
-            let name: String = e.name.chars().take((tw - 4).max(1) as usize).collect();
+            let label = if crate::media::is_video(&e.name) { format!("▶ {}", e.name) } else { e.name.clone() };
+            let name: String = label.chars().take((tw - 4).max(1) as usize).collect();
             let nx = x + ((tw - name.chars().count() as i32) / 2).max(1);
             app.ui.put(y + TILE_ROWS - 2, nx, &name, if selected { accent } else { text }, None);
             let Some(mode) = mode else { continue };
@@ -198,7 +220,7 @@ impl Grid {
                 }
             }
         }
-        let hints = " arrows / hjkl move   Enter view   g/G first/last   q back";
+        let hints = " arrows / hjkl move   Enter view / play   g/G first/last   q back";
         app.ui.bar(h - 1, hints, "status");
         app.ui.present();
     }
@@ -221,9 +243,9 @@ impl Grid {
 
 /// Show the folder's pictures as a grid; returns with the chosen one selected.
 pub fn show(app: &mut App) {
-    let pics: Entries = app.pane().entries.iter().filter(|e| !e.is_dir && !e.broken() && crate::images::is_image(&e.name)).cloned().collect();
+    let pics: Entries = app.pane().entries.iter().filter(|e| in_grid(e)).cloned().collect();
     if pics.is_empty() {
-        app.files_info("No pictures in this folder");
+        app.files_info("No pictures or videos in this folder");
         return;
     }
     if app.picture_mode().is_none() {
@@ -293,10 +315,18 @@ pub fn show(app: &mut App) {
     app.load(Some(name), false);
 }
 
-/// The full-screen viewer, then back to the grid on the picture it ended on.
+/// The full-screen viewer (or the player for a video), then back to the grid
+/// on the picture it ended on.
 fn open(app: &mut App, g: &mut Grid) {
     let e: Arc<Entry> = g.pics[g.index].clone();
     app.ui.hide_graphics();
+    if crate::media::is_video(&e.name) {
+        crate::player::play(app, &e);
+        app.ui.hide_graphics();
+        app.ui.clear();
+        app.ui.invalidate_graphics();
+        return;
+    }
     app.view_picture(&e);
     if let Some(cur) = app.current() {
         if let Some(i) = g.pics.iter().position(|p| p.path == cur.path) {
