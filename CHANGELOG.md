@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-15
 
 - **Compare two folders** with `=`: what's only on one side, and which files differ by size or content. Enter on a changed file shows its diff.
 - The **picture grid** (`I`) shows videos too: a frame from each, and Enter plays it.

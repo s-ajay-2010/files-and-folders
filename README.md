@@ -61,9 +61,9 @@ It is one Rust binary that starts in about 10 ms. Pictures, highlighting and arc
 
 ```sh
 arch=$(uname -m)    # x86_64 or aarch64
-curl -fsSLO "https://github.com/s-ajay-2010/files-and-folders/releases/download/v0.3.0/fx-0.3.0-$arch-unknown-linux-musl.tar.gz"
-tar xzf fx-0.3.0-$arch-unknown-linux-musl.tar.gz
-install -Dm755 fx-0.3.0-$arch-unknown-linux-musl/fx ~/.local/bin/fx
+curl -fsSLO "https://github.com/s-ajay-2010/files-and-folders/releases/download/v0.3.1/fx-0.3.1-$arch-unknown-linux-musl.tar.gz"
+tar xzf fx-0.3.1-$arch-unknown-linux-musl.tar.gz
+install -Dm755 fx-0.3.1-$arch-unknown-linux-musl/fx ~/.local/bin/fx
 ```
 
 Each archive has a `.sha256` file next to it for checking the download, and contains the man page (`fx.1`) and the fish function (`fx.fish`).
