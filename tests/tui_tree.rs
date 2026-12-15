@@ -15,7 +15,7 @@ fn project(t: &Tmp) {
 fn folder_preview_is_a_tree() {
     let t = Tmp::new();
     project(&t);
-    let mut fx = Fx::start(t.dir.path(), Opts::default());
+    let fx = Fx::start(t.dir.path(), Opts::default());
     let text = fx.text();
     // folders first, then files; two levels by default
     assert!(text.contains("├── docs/"), "{text}");
@@ -28,7 +28,7 @@ fn folder_preview_is_a_tree() {
     drop(fx);
 
     // depth 1: the old flat list
-    let mut fx = Fx::start(t.dir.path(), Opts { config: Some(format!("{VIM_CONFIG}tree_depth = 1\n")), ..Default::default() });
+    let fx = Fx::start(t.dir.path(), Opts { config: Some(format!("{VIM_CONFIG}tree_depth = 1\n")), ..Default::default() });
     let text = fx.text();
     assert!(text.contains("docs/") && !text.contains("├──") && !text.contains("guide.md"), "{text}");
     drop(fx);
