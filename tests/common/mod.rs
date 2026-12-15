@@ -18,6 +18,9 @@ pub use vt100::Color;
 /// One fx at a time per test binary: the tests measure timings.
 static SERIAL: Mutex<()> = Mutex::new(());
 
+/// Quiet time that means fx has finished reacting to a key.
+const QUIET: f64 = 0.06;
+
 pub const VIM_CONFIG: &str = "[options]\nkeymap = vim\nimage_previews = no\n";
 
 fn key(k: &str) -> String {
@@ -79,6 +82,8 @@ pub struct Fx {
     pub cols: u16,
     /// the last MB fx wrote, for byte checks
     pub raw: Vec<u8>,
+    /// bytes received so far (raw keeps only the last MB)
+    received: u64,
     pub home: PathBuf,
     _own_home: Option<tempfile::TempDir>,
     _guard: MutexGuard<'static, ()>,
@@ -141,12 +146,41 @@ impl Fx {
             rows: opts.rows,
             cols: opts.cols,
             raw: Vec::new(),
+            received: 0,
             home,
             _own_home: own,
             _guard: guard,
         };
-        fx.pump(opts.settle);
+        if opts.settle > 0.0 {
+            fx.settle(0.15, opts.settle.max(0.15), true);
+        }
         fx
+    }
+
+    /// Wait until fx has drawn and then sent nothing for `quiet` seconds, at
+    /// most `max` seconds. Much quicker than a fixed wait: most keys are
+    /// handled and drawn in a few ms. Something that keeps drawing (a video)
+    /// just takes `max`. `need_output`: don't stop before fx has drawn at all.
+    pub fn settle(&mut self, quiet: f64, max: f64, need_output: bool) {
+        let start = Instant::now();
+        let first = self.received;
+        let mut seen = self.received;
+        let mut last_change = Instant::now();
+        loop {
+            self.pump(0.005);
+            if self.received != seen {
+                seen = self.received;
+                last_change = Instant::now();
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            if elapsed >= max {
+                return;
+            }
+            let drew = !need_output || self.received != first;
+            if drew && elapsed >= quiet && last_change.elapsed().as_secs_f64() >= quiet {
+                return;
+            }
+        }
     }
 
     /// A fresh fx in dir with the vim config.
@@ -181,6 +215,7 @@ impl Fx {
                         self.write(b"\x1b[?62;22c");
                     }
                     self.parser.process(data);
+                    self.received += data.len() as u64;
                     self.raw.extend_from_slice(data);
                     if self.raw.len() > 1 << 20 {
                         let cut = self.raw.len() - (1 << 20);
@@ -191,8 +226,15 @@ impl Fx {
         }
     }
 
+    /// Press keys one by one, each time waiting until fx has finished drawing
+    /// (at most 0.35 s).
     pub fn press(&mut self, keys: &[&str]) -> &mut Fx {
-        self.press_wait(keys, 0.35)
+        for k in keys {
+            let s = key(k);
+            self.write(s.as_bytes());
+            self.settle(QUIET, 0.35, false);
+        }
+        self
     }
 
     pub fn press_wait(&mut self, keys: &[&str], wait: f64) -> &mut Fx {
@@ -217,7 +259,7 @@ impl Fx {
 
     pub fn typ(&mut self, text: &str) -> &mut Fx {
         self.write(text.as_bytes());
-        self.pump(0.25);
+        self.settle(QUIET, 0.25, false);
         self
     }
 
