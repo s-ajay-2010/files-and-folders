@@ -1896,8 +1896,12 @@ impl App {
             self.files_error(format!("Mark two files with {space} (or open two panes) to compare them"));
             return;
         };
-        if a.is_dir || b.is_dir {
-            self.files_error("Only files can be compared");
+        if a.is_dir != b.is_dir {
+            self.files_error("Compare two files or two folders, not one of each");
+            return;
+        }
+        if a.is_dir && (a.in_archive() || b.in_archive()) {
+            self.files_error("Folders inside archives can't be compared");
             return;
         }
         if a.path == b.path {
@@ -1907,7 +1911,11 @@ impl App {
         let (Some(pa), Some(pb)) = (self.local_copy(&a), self.local_copy(&b)) else { return };
         let label = |e: &Entry, other: &Entry| if e.name == other.name { crate::util::short(&e.path) } else { e.name.clone() };
         let (na, nb) = (label(&a, &b), label(&b, &a));
-        crate::diffview::compare(self, (&pa, &na), (&pb, &nb));
+        if a.is_dir {
+            crate::diffview::compare_folders(self, (&pa, &na), (&pb, &nb));
+        } else {
+            crate::diffview::compare(self, (&pa, &na), (&pb, &nb));
+        }
     }
 
     // ---------- open with ----------

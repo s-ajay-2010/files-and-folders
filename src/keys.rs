@@ -35,7 +35,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("next_theme", "Next colour theme", "View"),
     ("pick_theme", "Choose a colour theme", "View"),
     ("info", "Details about the selected item", "View"),
-    ("diff", "Compare two files side by side (two marked, or one in each pane)", "View"),
+    ("diff", "Compare two files side by side, or two folders (two marked, or one in each pane)", "View"),
     ("gallery", "The pictures and videos in this folder as a grid of thumbnails", "View"),
     ("dir_sizes", "Calculate folder sizes", "View"),
     ("other_pane", "Switch pane (opens a second pane)", "View"),

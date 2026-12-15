@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Compare two folders** with `=`: what's only on one side, and which files differ by size or content. Enter on a changed file shows its diff.
+- The **picture grid** (`I`) shows videos too: a frame from each, and Enter plays it.
+- **Open with… → a command** can run in the background, so a window program like `gimp` no longer keeps fx busy. The last command is offered again.
+- The **trash browser** (`B`) also lists the trash on other local drives, such as USB disks.
+- The test suite runs in about 2 minutes instead of 5.
+
 ## 0.3.0 — 2026-12-15
 
 The first release with prebuilt binaries. fx is now a single Rust program, with nothing to install alongside it, that starts in about 10 ms.

@@ -287,6 +287,273 @@ pub fn compare(app: &mut App, a: (&str, &str), b: (&str, &str)) {
     v.run(app);
 }
 
+// ---------------------------------------------------------------------------
+// folders
+// ---------------------------------------------------------------------------
+
+/// How one path differs between two folders.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    OnlyLeft,
+    OnlyRight,
+    Differs,
+    KindDiffers, // a folder on one side, a file on the other
+    Same,
+}
+
+/// Folders compared at most this many entries per side.
+const MAX_ENTRIES: usize = 50_000;
+/// Bigger files are compared by size only.
+const MAX_READ: u64 = 256 * 1024 * 1024;
+
+/// rel path -> (is_dir, size); folders only on one side aren't entered.
+fn walk(root: &std::path::Path) -> Result<std::collections::BTreeMap<String, (bool, u64)>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let rd = std::fs::read_dir(&dir).map_err(|e| format!("{}: {}", dir.display(), crate::util::strerror(&e)))?;
+        for e in rd.flatten() {
+            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            let rel = e.path().strip_prefix(root).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            let is_dir = meta.is_dir();
+            if is_dir && e.file_name() == ".git" {
+                continue;
+            }
+            out.insert(rel, (is_dir, meta.len()));
+            if out.len() > MAX_ENTRIES {
+                return Err(format!("{} has more than {MAX_ENTRIES} entries", root.display()));
+            }
+            if is_dir {
+                stack.push(e.path());
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn same_content(a: &std::path::Path, b: &std::path::Path, size: u64) -> bool {
+    use std::io::Read;
+    if size > MAX_READ {
+        return true; // same size; not read
+    }
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ba, mut bb) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    loop {
+        let na = fa.read(&mut ba).unwrap_or(0);
+        let mut nb = 0;
+        while nb < na {
+            match fb.read(&mut bb[nb..na]) {
+                Ok(0) | Err(_) => return false,
+                Ok(n) => nb += n,
+            }
+        }
+        if na == 0 {
+            return fb.read(&mut bb[..1]).map(|n| n == 0).unwrap_or(false);
+        }
+        if ba[..na] != bb[..na] {
+            return false;
+        }
+    }
+}
+
+/// Every path in either folder with how it differs, sorted by path. Inside a
+/// folder that exists on one side only, nothing more is listed.
+pub fn compare_trees(a: &std::path::Path, b: &std::path::Path) -> Result<Vec<(String, State)>, String> {
+    let (la, lb) = (walk(a)?, walk(b)?);
+    let mut keys: Vec<&String> = la.keys().chain(lb.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    let mut out: Vec<(String, State)> = Vec::new();
+    let mut skip: Option<String> = None; // a one-sided folder: its contents are implied
+    for k in keys {
+        if let Some(prefix) = &skip {
+            if k.starts_with(prefix.as_str()) {
+                continue;
+            }
+            skip = None;
+        }
+        let state = match (la.get(k), lb.get(k)) {
+            (Some(&(da, _)), None) => {
+                if da {
+                    skip = Some(format!("{k}/"));
+                }
+                State::OnlyLeft
+            }
+            (None, Some(&(db, _))) => {
+                if db {
+                    skip = Some(format!("{k}/"));
+                }
+                State::OnlyRight
+            }
+            (Some(&(da, sa)), Some(&(db, sb))) => {
+                if da != db {
+                    skip = Some(format!("{k}/")); // what's inside the folder side is implied
+                    State::KindDiffers
+                } else if da {
+                    continue; // folders on both sides: their contents speak
+                } else if sa != sb || !same_content(&a.join(k), &b.join(k), sa) {
+                    State::Differs
+                } else {
+                    State::Same
+                }
+            }
+            (None, None) => continue,
+        };
+        let shown = if la.get(k).or(lb.get(k)).is_some_and(|x| x.0) { format!("{k}/") } else { k.clone() };
+        out.push((shown, state));
+    }
+    Ok(out)
+}
+
+struct FolderView {
+    left: std::path::PathBuf,
+    right: std::path::PathBuf,
+    names: (String, String),
+    rows: Vec<(String, State)>,
+    show_same: bool,
+    index: usize,
+    top: usize,
+    message: String,
+}
+
+impl FolderView {
+    fn visible(&self) -> Vec<usize> {
+        (0..self.rows.len()).filter(|&i| self.show_same || self.rows[i].1 != State::Same).collect()
+    }
+
+    fn draw(&mut self, app: &mut App) {
+        app.ui.begin_frame();
+        app.ui.erase();
+        let (h, w) = app.ui.size();
+        let count = |s: State| self.rows.iter().filter(|r| r.1 == s).count();
+        let title = format!(
+            " {} ⇄ {}   {} only left · {} only right · {} differ · {} same",
+            self.names.0,
+            self.names.1,
+            count(State::OnlyLeft),
+            count(State::OnlyRight),
+            count(State::Differs) + count(State::KindDiffers),
+            count(State::Same)
+        );
+        app.ui.bar(0, &title, "header");
+        let vis = self.visible();
+        let body = (h - 2).max(1) as usize;
+        if vis.is_empty() {
+            let dim = app.ui.style("dim");
+            app.ui.put(2, 2, "No differences (s shows the identical files)", dim, None);
+        }
+        self.index = self.index.min(vis.len().saturating_sub(1));
+        if self.index < self.top {
+            self.top = self.index;
+        } else if self.index >= self.top + body {
+            self.top = self.index + 1 - body;
+        }
+        for (row, &i) in vis.iter().skip(self.top).take(body).enumerate() {
+            let (path, state) = &self.rows[i];
+            let (mark, what, role) = match state {
+                State::OnlyLeft => ("<", "only on the left", "broken"),
+                State::OnlyRight => (">", "only on the right", "git_new"),
+                State::Differs => ("≠", "differs", "git_modified"),
+                State::KindDiffers => ("≠", "folder on one side, file on the other", "git_modified"),
+                State::Same => ("=", "same", "dim"),
+            };
+            let mut st = app.ui.style(role);
+            if self.top + row == self.index {
+                st = app.ui.painter.cursor(st);
+            }
+            let line = format!(" {mark}  {path}");
+            let y = 1 + row as i32;
+            app.ui.put(y, 0, &crate::util::ljust(&line, w as usize), st, Some(w));
+            let dim = app.ui.style("dim");
+            let wx = (w - what.chars().count() as i32 - 2).max(line.chars().count() as i32 + 2);
+            if wx < w {
+                app.ui.put(y, wx, what, dim, None);
+            }
+        }
+        let hints = " ↑↓ move   Enter compare the two files   s show identical files   q back";
+        let status = if self.message.is_empty() { hints.to_string() } else { self.message.clone() };
+        app.ui.bar(h - 1, &status, "status");
+        app.ui.refresh();
+    }
+
+    fn run(&mut self, app: &mut App) {
+        app.ui.hide_graphics();
+        loop {
+            self.draw(app);
+            let Some(ev) = app.ui.read_key(None, false) else { continue };
+            let (h, _) = app.ui.size();
+            let body = (h - 2).max(1) as usize;
+            self.message.clear();
+            let n = self.visible().len();
+            let name = match ev {
+                Event::Resize => continue,
+                Event::Mouse(m) => {
+                    match m.kind {
+                        MouseKind::WheelUp => self.index = self.index.saturating_sub(3),
+                        MouseKind::WheelDown => self.index += 3,
+                        MouseKind::Back => break,
+                        _ => {}
+                    }
+                    continue;
+                }
+                Event::Key { name, .. } => name,
+            };
+            if matches!(name.as_str(), "q" | "esc" | "Q") || app.cfg.keymap.action(&name) == Some("quit") {
+                break;
+            }
+            match name.as_str() {
+                "j" | "down" => self.index = (self.index + 1).min(n.saturating_sub(1)),
+                "k" | "up" => self.index = self.index.saturating_sub(1),
+                "space" | "pgdn" | "ctrl-f" => self.index = (self.index + body).min(n.saturating_sub(1)),
+                "b" | "pgup" | "ctrl-b" => self.index = self.index.saturating_sub(body),
+                "g" | "home" => self.index = 0,
+                "G" | "end" => self.index = n.saturating_sub(1),
+                "s" => {
+                    let current = self.visible().get(self.index).copied();
+                    self.show_same = !self.show_same;
+                    self.index = current.and_then(|c| self.visible().iter().position(|&i| i == c)).unwrap_or(0);
+                }
+                "enter" | "l" | "right" => {
+                    let Some(&i) = self.visible().get(self.index) else { continue };
+                    let (rel, state) = self.rows[i].clone();
+                    if state == State::Differs || state == State::Same {
+                        let (pa, pb) = (self.left.join(&rel), self.right.join(&rel));
+                        let (na, nb) = (format!("{}/{rel}", self.names.0), format!("{}/{rel}", self.names.1));
+                        compare(app, (&pa.to_string_lossy(), &na), (&pb.to_string_lossy(), &nb));
+                        // "identical" / "binary" come back as the Files message
+                        let note = std::mem::take(&mut app.files.msg.text);
+                        self.message = if note.is_empty() { String::new() } else { format!(" {note}") };
+                        app.ui.clear();
+                    } else {
+                        self.message = " only files on both sides can be compared".into();
+                    }
+                }
+                _ => {}
+            }
+        }
+        app.ui.clear();
+        app.ui.invalidate_graphics();
+    }
+}
+
+/// Compare two folders (their contents, recursively).
+pub fn compare_folders(app: &mut App, a: (&str, &str), b: (&str, &str)) {
+    let (pa, pb) = (std::path::PathBuf::from(a.0), std::path::PathBuf::from(b.0));
+    let rows = match compare_trees(&pa, &pb) {
+        Ok(r) => r,
+        Err(e) => {
+            app.files_error(format!("Can't compare: {e}"));
+            return;
+        }
+    };
+    if rows.iter().all(|r| r.1 == State::Same) {
+        app.files_info(format!("{} and {} have the same contents ({} files)", a.1, b.1, rows.len()));
+        return;
+    }
+    let mut v = FolderView { left: pa, right: pb, names: (a.1.to_string(), b.1.to_string()), rows, show_same: false, index: 0, top: 0, message: String::new() };
+    v.run(app);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +573,40 @@ mod tests {
     fn changed_part_of_a_line() {
         assert_eq!(changed_span("let x = 1;", "let x = 42;"), (8, 9, 10));
         assert_eq!(changed_span("same", "same"), (4, 4, 4));
+    }
+
+    #[test]
+    fn folders_differences() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let w = |d: &tempfile::TempDir, p: &str, t: &str| {
+            let f = d.path().join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        };
+        w(&a, "same.txt", "x");
+        w(&b, "same.txt", "x");
+        w(&a, "edit.txt", "one");
+        w(&b, "edit.txt", "two"); // same size, different bytes
+        w(&a, "old/a.txt", "1");
+        w(&a, "old/b.txt", "2");
+        w(&b, "new.txt", "n");
+        w(&a, "sub/deep.txt", "d");
+        w(&b, "sub/deep.txt", "dd");
+        w(&a, ".git/HEAD", "ignored");
+        w(&a, "kind", "file");
+        w(&b, "kind/inside.txt", "i"); // not listed: implied by the kind difference
+        let rows = compare_trees(a.path(), b.path()).unwrap();
+        let got: Vec<(&str, State)> = rows.iter().map(|(p, s)| (p.as_str(), *s)).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("edit.txt", State::Differs),
+                ("kind", State::KindDiffers), // a file on the left, a folder (with a file) on the right
+                ("new.txt", State::OnlyRight),
+                ("old/", State::OnlyLeft), // its files aren't listed one by one
+                ("same.txt", State::Same),
+                ("sub/deep.txt", State::Differs),
+            ]
+        );
     }
 }

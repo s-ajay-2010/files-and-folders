@@ -44,3 +44,41 @@ fn one_file_in_each_pane() {
     fx.press(&["W", "j", "="]); // left pane moves to b.txt, the right pane stays on a.txt
     fx.expect("b.txt ⇄ a.txt"); // left pane on the left
 }
+
+#[test]
+fn two_folders() {
+    let t = Tmp::new();
+    t.write("v1/readme.txt", "hello\n");
+    t.write("v2/readme.txt", "hello\n");
+    t.write("v1/main.rs", "fn main() {}\n");
+    t.write("v2/main.rs", "fn main() { run(); }\n");
+    t.write("v1/gone.txt", "bye\n");
+    t.write("v2/added/new.txt", "new\n");
+    let mut fx = Fx::start(t.dir.path(), Opts { cols: 100, ..Default::default() });
+    fx.press(&["<space>", "<space>", "="]); // v1 and v2
+    fx.expect("v1 ⇄ v2");
+    fx.expect("1 only left · 1 only right · 1 differ · 1 same");
+    let text = fx.text();
+    assert!(text.contains("added/") && text.contains("only on the right"), "{text}");
+    assert!(text.contains("gone.txt") && text.contains("only on the left"), "{text}");
+    assert!(!text.contains("readme.txt"), "identical files are hidden at first:\n{text}");
+    // the list is sorted: added/, gone.txt, main.rs; open main.rs's diff
+    fx.press(&["j", "j", "<enter>"]);
+    fx.expect("v1/main.rs ⇄ v2/main.rs");
+    fx.press(&["q"]);
+    fx.expect("1 only left"); // back in the folder list
+    fx.press(&["s"]);
+    fx.expect("readme.txt");
+    fx.press(&["q"]);
+    fx.expect("v2/");
+}
+
+#[test]
+fn identical_folders() {
+    let t = Tmp::new();
+    t.write("a/x.txt", "same\n");
+    t.write("b/x.txt", "same\n");
+    let mut fx = Fx::new(t.dir.path());
+    fx.press(&["<space>", "<space>", "="]);
+    fx.expect("a and b have the same contents");
+}
