@@ -183,8 +183,8 @@ fn probe_uncached(path: &str) -> Result<MediaInfo, String> {
 
 static TMP: OnceLock<tempfile::TempDir> = OnceLock::new();
 
-fn tmpdir() -> &'static std::path::Path {
-    TMP.get_or_init(|| tempfile::Builder::new().prefix("fx-media-").tempdir().expect("temp dir")).path()
+fn tmpdir() -> Result<&'static std::path::Path, String> {
+    crate::util::temp_folder(&TMP, "fx-media-")
 }
 
 /// Remove temporary files (called when fx exits).
@@ -205,7 +205,7 @@ pub fn thumbnail(path: &str, info: &MediaInfo, long_side: u32) -> Result<String,
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (path, mtime, long_side).hash(&mut h);
-    let out = tmpdir().join(format!("{:016x}.ppm", h.finish()));
+    let out = tmpdir()?.join(format!("{:016x}.ppm", h.finish()));
     if out.exists() {
         return Ok(out.to_string_lossy().into_owned());
     }

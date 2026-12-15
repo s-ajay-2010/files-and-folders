@@ -452,6 +452,16 @@ fn read_7z(path: &str, raw: &str, limit: Option<usize>) -> Result<Vec<u8>, Strin
 // ---------------------------------------------------------------------------
 
 /// Private temporary folder for extracted members, removed when fx exits.
+/// Folders of extracted members, so a fatal signal can delete them too
+/// (normally each is removed when its MemberCache is dropped).
+static TEMP_ROOTS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+pub fn cleanup() {
+    for p in std::mem::take(&mut *TEMP_ROOTS.lock().unwrap_or_else(|e| e.into_inner())) {
+        let _ = std::fs::remove_dir_all(p);
+    }
+}
+
 pub struct MemberCache {
     root: Mutex<Option<tempfile::TempDir>>,
 }
@@ -471,7 +481,9 @@ impl MemberCache {
         let dest = {
             let mut root = self.root.lock().unwrap();
             if root.is_none() {
-                *root = Some(tempfile::Builder::new().prefix("fx-archive-").tempdir().map_err(|e| strerror(&e))?);
+                let t = tempfile::Builder::new().prefix("fx-archive-").tempdir().map_err(|e| strerror(&e))?;
+                TEMP_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).push(t.path().to_path_buf());
+                *root = Some(t);
             }
             let dir = root.as_ref().unwrap().path().to_path_buf();
             let digest = {

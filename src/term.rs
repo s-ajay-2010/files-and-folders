@@ -133,7 +133,14 @@ pub fn emergency_restore() {
 
 static mut QUIT_FD: i32 = -1;
 
+/// Set while a program fx started (shell, editor) has the terminal: Ctrl-C
+/// and Ctrl-\ then reach fx too (same process group) and are meant for it.
+pub static CHILD_IN_FOREGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 extern "C" fn on_quit(sig: i32) {
+    if (sig == libc::SIGINT || sig == libc::SIGQUIT) && CHILD_IN_FOREGROUND.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let b = sig as u8;
     unsafe { libc::write(QUIT_FD, &b as *const u8 as *const libc::c_void, 1) };
 }

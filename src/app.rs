@@ -366,7 +366,10 @@ impl App {
     pub fn run_external(&mut self, argv: &[String]) {
         let cwd = self.pane().cwd.clone();
         self.ui.term.suspend();
+        // a handler, not SIG_IGN: the program must still get Ctrl-C itself
+        crate::term::CHILD_IN_FOREGROUND.store(true, std::sync::atomic::Ordering::SeqCst);
         let status = std::process::Command::new(&argv[0]).args(&argv[1..]).current_dir(&cwd).status();
+        crate::term::CHILD_IN_FOREGROUND.store(false, std::sync::atomic::Ordering::SeqCst);
         self.ui.term.resume();
         if let Err(e) = status {
             self.error(format!("Failed to run {}: {}", argv[0], crate::util::strerror(&e)));

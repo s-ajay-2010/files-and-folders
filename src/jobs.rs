@@ -142,7 +142,9 @@ impl JobManager {
         let thread_st = st.clone();
         let waker = self.on_done;
         std::thread::spawn(move || {
-            let result = work(&thread_st);
+            // a panic must not leave the job "running" for ever
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&thread_st)))
+                .unwrap_or_else(|_| Err(JobError::Msg("internal error".into())));
             let state = match result {
                 Err(JobError::Cancelled) => "cancelled",
                 Err(JobError::Msg(m)) => {

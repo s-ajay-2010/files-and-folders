@@ -300,6 +300,19 @@ pub fn copy_to_clipboard(text: &str) -> Option<&'static str> {
     None
 }
 
+/// A private temporary folder made on first use, or why it can't be made
+/// (TMPDIR missing or read-only).
+pub fn temp_folder(cell: &'static std::sync::OnceLock<tempfile::TempDir>, prefix: &str) -> Result<&'static std::path::Path, String> {
+    if let Some(t) = cell.get() {
+        return Ok(t.path());
+    }
+    let t = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir()
+        .map_err(|e| format!("can't make a temporary folder in {} ({})", std::env::temp_dir().display(), strerror(&e)))?;
+    Ok(cell.get_or_init(|| t).path())
+}
+
 /// The OSC 52 sequence that asks the terminal itself to set the clipboard.
 pub fn osc52(text: &str) -> String {
     use base64::Engine;

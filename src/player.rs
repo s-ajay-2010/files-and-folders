@@ -365,6 +365,18 @@ impl Player {
     }
 }
 
+/// Delete the frames this process left in shared memory for kitty.
+pub fn remove_shm_frames() {
+    let prefix = format!("fx-tty-graphics-protocol-{}-", std::process::id());
+    if let Ok(rd) = std::fs::read_dir("/dev/shm") {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 pub fn play(app: &mut App, entry: &Arc<Entry>) {
     if !crate::media::have_ffmpeg() {
         app.files_error("Install ffmpeg to play videos and audio (or press o to use your desktop player)");

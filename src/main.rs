@@ -156,8 +156,13 @@ fn main() -> ExitCode {
     // put the terminal back even if something goes badly wrong
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        term::emergency_restore();
-        default_hook(info);
+        // Background threads' panics are caught (the preview says "cannot
+        // preview") and fx carries on, so only the main thread may take the
+        // screen down and print.
+        if std::thread::current().name() == Some("main") {
+            term::emergency_restore();
+            default_hook(info);
+        }
     }));
     // closing the terminal window or `kill`: stop the players, delete the
     // temporary files, put the terminal back, then exit
@@ -165,6 +170,8 @@ fn main() -> ExitCode {
         media::kill_helpers();
         media::cleanup();
         pdf::cleanup();
+        archives::cleanup();
+        player::remove_shm_frames();
         if sig != libc::SIGHUP {
             term::emergency_restore();
         }

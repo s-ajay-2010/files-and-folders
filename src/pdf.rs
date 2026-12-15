@@ -87,7 +87,7 @@ pub fn cleanup() {
 pub fn render_page(path: &str, page: usize, long_side: u32) -> Result<String, String> {
     use std::hash::{Hash, Hasher};
     let long_side = long_side.clamp(64, 4000);
-    let dir = TMP.get_or_init(|| tempfile::Builder::new().prefix("fx-pdf-").tempdir().expect("temp dir")).path();
+    let dir = crate::util::temp_folder(&TMP, "fx-pdf-")?;
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (path, mtime, page, long_side).hash(&mut h);
