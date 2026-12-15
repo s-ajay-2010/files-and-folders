@@ -143,6 +143,7 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 | `O` | **Open with…**: the apps installed for this file type with the default first, then all applications, or a command (`{}` stands for the file) |
 | `!` / `Ctrl-O` | a shell in this folder |
 | `i` | **details**: type, size, dates, permissions, owner, link target, git state, and media / PDF / archive information |
+| `=` | **compare two files** side by side: two marked files, or the selected file in each pane, or one marked file and the one under the cursor |
 
 **Sorting:** `S`, or a click on `sort:` in the status bar, opens a menu:
 - name, A → Z or Z → A
@@ -153,6 +154,8 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 Folders stay on top. The last item in the menu saves the current order as the default. `s` cycles through the sort orders and `r` reverses the order.
 
 **Folder sizes:** `U` adds up every folder here in the background. Sorting by size does this automatically. Totals are saved in `~/.cache/fx/dirsizes.json`, so the next time you open a folder its sizes appear at once, marked `≈`. They may be out of date if something changed deeper inside, so `U` measures again.
+
+**Comparing files:** `=` opens a side-by-side diff. Removed lines are on the left (`-`), added lines on the right (`+`), and changed lines sit side by side with the part that differs highlighted. `n` / `N` jump between changes, `←` `→` scroll sideways, and `q` goes back. Identical or binary files are reported in the status bar instead.
 
 **Folder trees:** a selected folder previews as a tree, two levels deep by default (Settings → *Folder preview depth*, or `tree_depth = 1` to `4`; 1 is a plain list). `v` on a folder opens its whole tree full screen (up to 8 levels), with the reader's scrolling and search. Folders come first, `.git` and links to folders aren't entered, and hidden files follow `.`.
 
@@ -398,6 +401,7 @@ Every action and its default keys. Change them in the Help tab.
 | Next colour theme | `t` | `Ctrl-T` |
 | Choose a colour theme | `T` | `F12` |
 | Details about the selected item | `i` | `i` |
+| Compare two files side by side (two marked, or one in each pane) | `=` | `=` |
 | Calculate folder sizes | `U` | `U` |
 | Switch pane (opens a second pane) | `w` | `Ctrl-W` |
 | One pane / two panes | `W` | `Ctrl-X` |
@@ -483,6 +487,7 @@ cargo test --release       # unit tests and terminal UI tests
 | `media.rs`, `player.rs` | ffprobe, thumbnails, frame decoding, sound, and the player |
 | `archives.rs` | reading zip / tar / compressed / 7z, extracting, creating |
 | `fs.rs`, `trash.rs`, `jobs.rs`, `bulkrename.rs` | listing and sorting, the freedesktop trash, background jobs, bulk rename |
+| `diffview.rs` | the side-by-side diff of two files |
 | `finder.rs`, `search.rs`, `bookmarks.rs` | fuzzy find, search inside files, bookmarks and history |
 | `openwith.rs` | `.desktop` applications for Open with… |
 | `gitstatus.rs`, `dirsize.rs`, `info.rs` | git marks, folder sizes, the details popup |

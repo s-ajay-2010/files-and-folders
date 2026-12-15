@@ -31,6 +31,7 @@ zstd = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm", "tga", "rayon"] }
 color_quant = "1"
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy", "parsing"] }
+similar = { version = "2", default-features = false, features = ["text"] }
 
 [dev-dependencies]
 vt100 = "0.15"

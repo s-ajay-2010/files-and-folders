@@ -1138,6 +1138,7 @@ impl App {
             "copy_path" => self.do_copy_path(),
             "trash_bin" => self.do_trash_bin(),
             "open_with" => self.do_open_with(),
+            "diff" => self.do_diff(),
             "edit" => {
                 if let Some(cur) = self.current() {
                     if !cur.is_dir {
@@ -1871,6 +1872,41 @@ impl App {
                 _ => {}
             }
         }
+    }
+
+    // ---------- compare ----------
+    /// Two marked files; else the selected file in each of two panes; else
+    /// one marked file and the one under the cursor.
+    fn do_diff(&mut self) {
+        let pane = self.pane();
+        let marked: Vec<Arc<Entry>> = pane.entries.iter().filter(|e| pane.marked.contains(&e.path)).cloned().collect();
+        let pair: Option<(Arc<Entry>, Arc<Entry>)> = if marked.len() == 2 {
+            Some((marked[0].clone(), marked[1].clone()))
+        } else if marked.len() == 1 && self.current().is_some_and(|c| c.path != marked[0].path) {
+            Some((marked[0].clone(), self.current().unwrap()))
+        } else if marked.is_empty() && self.files.panes.len() == 2 {
+            let (a, b) = (self.files.panes[0].current(), self.files.panes[1].current());
+            a.zip(b)
+        } else {
+            None
+        };
+        let Some((a, b)) = pair else {
+            let space = self.cfg.keymap.keys_for("mark").first().map(|k| display_key(k)).unwrap_or_else(|| "Space".into());
+            self.files_error(format!("Mark two files with {space} (or open two panes) to compare them"));
+            return;
+        };
+        if a.is_dir || b.is_dir {
+            self.files_error("Only files can be compared");
+            return;
+        }
+        if a.path == b.path {
+            self.files_info("That's the same file twice");
+            return;
+        }
+        let (Some(pa), Some(pb)) = (self.local_copy(&a), self.local_copy(&b)) else { return };
+        let label = |e: &Entry, other: &Entry| if e.name == other.name { crate::util::short(&e.path) } else { e.name.clone() };
+        let (na, nb) = (label(&a, &b), label(&b, &a));
+        crate::diffview::compare(self, (&pa, &na), (&pb, &nb));
     }
 
     // ---------- open with ----------

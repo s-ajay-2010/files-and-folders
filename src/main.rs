@@ -11,6 +11,7 @@ mod caelestia;
 mod coloredit;
 mod colors;
 mod config;
+mod diffview;
 mod dirsize;
 mod files;
 mod finder;

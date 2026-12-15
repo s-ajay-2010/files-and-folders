@@ -35,6 +35,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("next_theme", "Next colour theme", "View"),
     ("pick_theme", "Choose a colour theme", "View"),
     ("info", "Details about the selected item", "View"),
+    ("diff", "Compare two files side by side (two marked, or one in each pane)", "View"),
     ("dir_sizes", "Calculate folder sizes", "View"),
     ("other_pane", "Switch pane (opens a second pane)", "View"),
     ("toggle_dual", "One pane / two panes", "View"),
@@ -97,7 +98,7 @@ const VIM: Preset = &[
     ("delete_forever", &["X"]), ("undo", &["u"]), ("compress", &["z"]), ("jobs", &["J"]), ("edit", &["e"]),
     ("open_system", &["o"]), ("shell", &["!"]), ("next_tab", &["tab"]),
     ("prev_tab", &["shift-tab"]), ("help", &["?"]), ("settings", &["comma"]), ("quit", &["esc", "q", "Q"]),
-    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]),
+    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]), ("diff", &["="]),
 ];
 
 const CLASSIC: Preset = &[
@@ -116,7 +117,7 @@ const CLASSIC: Preset = &[
     ("jobs", &["J"]), ("edit", &["f4"]), ("open_system", &["f3"]),
     ("shell", &["ctrl-o"]), ("next_tab", &["tab"]), ("prev_tab", &["shift-tab"]),
     ("help", &["f1", "?"]), ("settings", &["f11", "ctrl-k"]), ("quit", &["esc", "f10", "q"]),
-    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]),
+    ("mark_all", &["ctrl-a"]), ("invert_marks", &["*"]), ("paste_link", &["P"]), ("copy_path", &["Y"]), ("trash_bin", &["B"]), ("open_with", &["O"]), ("diff", &["="]),
 ];
 
 pub fn preset(name: &str) -> Option<Preset> {
