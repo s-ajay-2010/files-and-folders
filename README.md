@@ -154,7 +154,7 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 | `Y` | **copy the full path** to the clipboard. With several files marked, the paths are shell-quoted on one line |
 | `e` / `F4` | open in `$EDITOR` |
 | `o` / `F3` | open with the default application |
-| `O` | **Open with…**: the apps installed for this file type with the default first, then all applications, or a command (`{}` stands for the file) |
+| `O` | **Open with…**: the apps installed for this file type with the default first, then all applications, or a command (`{}` stands for the file). A command runs either *in this terminal* (fx waits, for programs like `less`) or *in the background* (fx stays usable, for window programs like `gimp`); the last one is offered again |
 | `!` / `Ctrl-O` | a shell in this folder |
 | `i` | **details**: type, size, dates, permissions, owner, link target, git state, and media / PDF / archive information |
 | `=` | **compare two files** side by side: two marked files, or the selected file in each pane, or one marked file and the one under the cursor |

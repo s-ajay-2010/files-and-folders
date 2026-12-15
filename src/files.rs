@@ -56,6 +56,7 @@ pub struct Files {
     pub preview_scroll: usize,
     preview_for: String,
     prefetched_for: String, // cursor entry + preview size the prefetch queue was made for
+    last_command: String,   // Open with… → A command: offered again next time
     /// the player's decoder, started early for the selected video (key, reader)
     warm_player: Option<(String, crate::media::FrameReader)>,
     /// the selected video and since when: warm up after WARM_DELAY on it
@@ -93,6 +94,7 @@ impl Files {
             preview_scroll: 0,
             preview_for: String::new(),
             prefetched_for: String::new(),
+            last_command: String::new(),
             warm_player: None,
             warm_want: None,
             preview_total: 0,
@@ -1933,7 +1935,8 @@ impl App {
             .map(|a| format!("{}{}", a.name, if default.as_deref() == Some(a.id.as_str()) { "   (default)" } else { "" }))
             .collect();
         labels.push("All applications…".into());
-        labels.push("A command…".into());
+        labels.push("A command, in this terminal…".into());
+        labels.push("A command, in the background…".into());
         let title = format!("open {} with{}", if paths.len() == 1 { first.name.clone() } else { format!("{} files", paths.len()) }, if mime.is_empty() { String::new() } else { format!(" · {mime}") });
         let Some(i) = popup_list(self, &title, &labels, 0, None) else { return };
         let app = if i < apps.len() {
@@ -1944,15 +1947,28 @@ impl App {
             let Some(j) = popup_list(self, "all applications", &names, 0, None) else { return };
             all[j].clone()
         } else {
+            // a terminal program (less, vim) gets the terminal and fx waits; a
+            // window program (gimp) runs on its own and fx stays usable
+            let background = i == apps.len() + 2;
             repaint_behind(self);
-            let Some(cmd) = self.ui.prompt("Command (the file goes at the end, or where {} is): ", "") else { return };
+            let last = self.files.last_command.clone();
+            let Some(cmd) = self.ui.prompt("Command (the file goes at the end, or where {} is): ", &last) else { return };
             if cmd.trim().is_empty() {
                 return;
             }
+            self.files.last_command = cmd.clone();
             let quoted: Vec<String> = paths.iter().map(|p| crate::util::shell_quote(p)).collect();
             let line = if cmd.contains("{}") { cmd.replace("{}", &quoted.join(" ")) } else { format!("{cmd} {}", quoted.join(" ")) };
             let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            self.run_external(&[sh, "-c".into(), line]);
+            if background {
+                let cwd = self.pane().cwd.clone();
+                match crate::util::spawn_detached(&[sh, "-c".into(), line], Some(&cwd)) {
+                    Ok(()) => self.files_info(format!("Started: {}", cmd.trim())),
+                    Err(e) => self.files_error(format!("Couldn't start {}: {}", cmd.trim(), crate::util::strerror(&e))),
+                }
+            } else {
+                self.run_external(&[sh, "-c".into(), line]);
+            }
             return;
         };
         let cwd = self.pane().cwd.clone();

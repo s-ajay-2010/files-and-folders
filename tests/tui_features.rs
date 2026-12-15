@@ -118,3 +118,39 @@ fn open_with_runs_the_chosen_application() {
     }
     assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("--flag\n{}\n", t.path("a.txt").display()));
 }
+
+#[test]
+fn open_with_a_background_command_keeps_fx_usable() {
+    let t = Tmp::new();
+    files(&t);
+    let home = t.path(".home");
+    let done = t.path("slow-done.txt");
+    let slow = t.write("slow.sh", format!("#!/bin/sh\nsleep 2\necho \"$1\" > '{}'\n", done.display()));
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let empty = t.mkdir(".nodata");
+    let mut fx = Fx::start(t.dir.path(), Opts {
+        home: Some(home),
+        env: vec![("XDG_DATA_DIRS".into(), empty.to_string_lossy().into_owned())],
+        ..Default::default()
+    });
+    fx.press(&["c", "/"]).typ("a.txt").press(&["<enter>", "O"]);
+    fx.expect("A command, in the background…");
+    // no applications here: All applications, in this terminal, in the background
+    fx.press(&["j", "j", "<enter>"]);
+    fx.typ(&slow.to_string_lossy());
+    fx.press(&["<enter>"]);
+    fx.expect("Started:");
+    // fx answers at once while the command is still running
+    fx.press(&["j"]);
+    assert!(!done.exists(), "fx waited for the command");
+    for _ in 0..60 {
+        if done.exists() {
+            break;
+        }
+        fx.pump(0.1);
+    }
+    assert_eq!(std::fs::read_to_string(&done).unwrap().trim(), t.path("a.txt").to_string_lossy());
+    // the command is offered again
+    fx.press(&["k", "O", "j", "j", "<enter>"]);
+    fx.expect(&slow.to_string_lossy());
+}
