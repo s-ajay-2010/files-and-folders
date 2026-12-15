@@ -29,7 +29,7 @@ At the EOD, its just one rust bin and a slowass start up time.
 for more info and docs, read [docs](DOCS.md) file
 
 # Demo
-![fx demo: the help screen, settings with the colour editor, and the theme picker](assets/demo.webp)
+![fx demo: the welcome screen, picture previews, the PDF viewer, help and settings](assets/demo.webp)
 
 # Installation
 ## 1. Prebuilt binary
