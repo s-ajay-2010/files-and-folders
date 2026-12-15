@@ -36,6 +36,7 @@ pub const OPTIONS: &[(&str, &str)] = &[
     ("image_previews", "Picture previews"),
     ("image_renderer", "Picture renderer"),
     ("pdf_preview", "PDF preview"),
+    ("tree_depth", "Folder preview depth"),
     ("keymap", "Keymap"),
     ("theme", "Colour theme"),
 ];
@@ -115,6 +116,10 @@ fn option_value(app: &App, key: &str) -> String {
         }
         "keymap" => format!("{} ▸", cfg.keymap_name),
         "sort" => format!("{} ▸", sort_label(&cfg.sort, cfg.sort_reverse)),
+        "tree_depth" => match cfg.tree_depth {
+            1 => "1 level (a plain list) ▸".into(),
+            n => format!("{n} levels (a tree) ▸"),
+        },
         "pdf_preview" => match cfg.pdf_preview.as_str() {
             "page" => "page picture ▸".into(),
             "text" => "text ▸".into(),
@@ -343,6 +348,15 @@ fn activate(app: &mut App) {
                 app.reload_keep_pane(pi, false);
             }
             app.info(format!("Default sort: {label}"));
+        }
+        "tree_depth" => {
+            let value = app.cfg.tree_depth % crate::config::TREE_DEPTH_MAX + 1;
+            let r = app.cfg.save_options(&[("tree_depth", value.to_string())]);
+            if !report(app, r) {
+                return;
+            }
+            let shown = option_value(app, "tree_depth").trim_end_matches(" ▸").to_string();
+            app.info(format!("Folder previews: {shown}"));
         }
         "pdf_preview" => {
             let order = ["auto", "page", "text"];

@@ -154,6 +154,8 @@ Folders stay on top. The last item in the menu saves the current order as the de
 
 **Folder sizes:** `U` adds up every folder here in the background. Sorting by size does this automatically. Totals are saved in `~/.cache/fx/dirsizes.json`, so the next time you open a folder its sizes appear at once, marked `≈`. They may be out of date if something changed deeper inside, so `U` measures again.
 
+**Folder trees:** a selected folder previews as a tree, two levels deep by default (Settings → *Folder preview depth*, or `tree_depth = 1` to `4`; 1 is a plain list). `v` on a folder opens its whole tree full screen (up to 8 levels), with the reader's scrolling and search. Folders come first, `.git` and links to folders aren't entered, and hidden files follow `.`.
+
 **Git:** in a repository, each name gets a one-letter status mark and the status bar shows the branch. The marks are `M` modified, `A` added, `R` renamed, `D` deleted, `?` untracked, `!` ignored and `U` conflict. A folder shows the most important mark of anything inside it.
 
 ## Finding things
@@ -322,6 +324,7 @@ You can use another config file with `--config FILE`. `fx --dump-config` prints 
 | `image_previews` | `yes` | pictures in the preview pane |
 | `image_renderer` | `auto` | `kitty`, `iterm`, `sixel`, `truecolor` or `256` |
 | `pdf_preview` | `auto` | `page` or `text` |
+| `tree_depth` | `2` | how many levels a folder preview shows (1 = a plain list) |
 | `highlight` | `yes` | colour code, render Markdown and JSON |
 | `render_previews` | `yes` | start Markdown / JSON / CSV rendered (`M` toggles) |
 | `trash` | `yes` | delete moves to the trash |
@@ -383,7 +386,7 @@ Every action and its default keys. Change them in the Help tab.
 | Filter entries | `/` | `/` `Ctrl-F` |
 | Clear filter and marks | `c` | `Ctrl-L` |
 | Show / hide hidden files | `.` | `.` |
-| Read the file full screen (scroll, search) | `v` | `v` |
+| Read the file full screen, or a folder as a tree (scroll, search) | `v` | `v` |
 | Markdown / JSON / CSV: rendered or raw | `M` | `M` |
 | Scroll the preview down | — | — |
 | Scroll the preview up | `[` `Ctrl-Y` | `[` |

@@ -11,7 +11,7 @@ fn l(text: impl Into<String>, role: &str) -> Line {
 }
 
 /// Folders, broken links and special files (text files go through rich_preview).
-pub fn build_preview(e: &Entry, height: usize, show_hidden: bool) -> Vec<Line> {
+pub fn build_preview(e: &Entry, height: usize, show_hidden: bool, depth: usize) -> Vec<Line> {
     if e.broken() {
         return match fs::read_link(&e.path) {
             Ok(t) => vec![l(format!("broken link -> {}", t.display()), "broken")],
@@ -19,31 +19,88 @@ pub fn build_preview(e: &Entry, height: usize, show_hidden: bool) -> Vec<Line> {
         };
     }
     if e.is_dir {
-        return dir_preview(&e.path, height, show_hidden);
+        return tree_lines(&e.path, depth, height, show_hidden);
     }
     vec![l("(special file)", "dim")]
 }
 
-fn dir_preview(path: &str, height: usize, show_hidden: bool) -> Vec<Line> {
-    let mut names: Vec<(String, bool)> = match fs::read_dir(path) {
-        Ok(it) => it
-            .flatten()
-            .map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let is_dir = fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false);
-                (name, is_dir)
-            })
-            .collect(),
-        Err(err) => return vec![l(crate::util::strerror(&err), "error")],
-    };
-    if !show_hidden {
-        names.retain(|(n, _)| !n.starts_with('.'));
+/// A folder as a tree: folders first, then files, by name; lines like
+/// `├── name`. depth 1 is a plain list. Stops at max_lines (with a note of
+/// what is left). Links to folders and `.git` are shown, not entered.
+pub fn tree_lines(path: &str, depth: usize, max_lines: usize, show_hidden: bool) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    if let Err(err) = fs::read_dir(path) {
+        return vec![l(crate::util::strerror(&err), "error")];
     }
-    if names.is_empty() {
+    walk(std::path::Path::new(path), "", depth.max(1), max_lines, show_hidden, &mut out);
+    if out.is_empty() {
         return vec![l("(empty)", "dim")];
     }
-    names.sort_by_key(|(n, _)| n.to_lowercase());
-    names.into_iter().take(height).map(|(n, d)| l(format!("{n}{}", if d { "/" } else { "" }), if d { "dir" } else { "text" })).collect()
+    out
+}
+
+struct Kid {
+    name: String,
+    path: std::path::PathBuf,
+    is_dir: bool,
+    is_link: bool,
+    exec: bool,
+}
+
+fn kids(dir: &std::path::Path, show_hidden: bool) -> Result<Vec<Kid>, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let rd = fs::read_dir(dir).map_err(|e| crate::util::strerror(&e))?;
+    let mut v: Vec<Kid> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !show_hidden && name.starts_with('.') {
+                return None;
+            }
+            let ft = e.file_type().ok()?;
+            let is_link = ft.is_symlink();
+            let meta = if is_link { fs::metadata(e.path()).ok() } else { e.metadata().ok() };
+            let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+            let exec = !is_dir && meta.as_ref().is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+            Some(Kid { name, path: e.path(), is_dir, is_link, exec })
+        })
+        .collect();
+    v.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(v)
+}
+
+fn walk(dir: &std::path::Path, prefix: &str, depth: usize, max_lines: usize, show_hidden: bool, out: &mut Vec<Line>) {
+    let list = match kids(dir, show_hidden) {
+        Ok(v) => v,
+        Err(e) => {
+            out.push(vec![(format!("{prefix}└── "), "border".into()), (format!("({e})"), "error".into())]);
+            return;
+        }
+    };
+    let n = list.len();
+    for (i, k) in list.iter().enumerate() {
+        if out.len() >= max_lines {
+            let rest = n - i;
+            if let Some(last) = out.last_mut() {
+                // replace the last line with a note, so the box isn't overrun
+                *last = vec![(prefix.to_string(), "border".into()), (format!("… {rest} more"), "dim".into())];
+            }
+            return;
+        }
+        let last = i + 1 == n;
+        let branch = if depth == 1 && prefix.is_empty() { String::new() } else { format!("{prefix}{}", if last { "└── " } else { "├── " }) };
+        let role = if k.is_link { "link" } else if k.is_dir { "dir" } else if k.exec { "exec" } else { "text" };
+        let mut line: Line = Vec::new();
+        if !branch.is_empty() {
+            line.push((branch, "border".into()));
+        }
+        line.push((format!("{}{}", k.name, if k.is_dir { "/" } else { "" }), role.into()));
+        out.push(line);
+        if k.is_dir && depth > 1 && !k.is_link && k.name != ".git" {
+            let child_prefix = format!("{prefix}{}", if last { "    " } else { "│   " });
+            walk(&k.path, &child_prefix, depth - 1, max_lines, show_hidden, out);
+        }
+    }
 }
 
 /// A hex dump: offset, bytes in hex, then the printable characters.

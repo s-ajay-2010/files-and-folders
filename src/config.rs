@@ -51,6 +51,7 @@ pub struct Config {
     pub sort: String,
     pub sort_reverse: bool,
     pub pdf_preview: String,
+    pub tree_depth: usize,
     pub image_renderer: String,
     pub themes: Vec<(String, Theme)>,
     pub theme_parents: Vec<(String, String)>,
@@ -89,6 +90,7 @@ impl Config {
             sort: "name".into(),
             sort_reverse: false,
             pdf_preview: "auto".into(),
+            tree_depth: 2,
             image_renderer: "auto".into(),
             themes: Vec::new(),
             theme_parents: Vec::new(),
@@ -137,6 +139,16 @@ impl Config {
             self.warnings.push(format!("config: sort must be {}", SORT_MODES.join(", ")));
             self.sort = "name".into();
         }
+        self.tree_depth = match get("tree_depth") {
+            None => 2,
+            Some(v) => match v.trim().parse::<usize>() {
+                Ok(n @ 1..=TREE_DEPTH_MAX) => n,
+                _ => {
+                    self.warnings.push(format!("config: tree_depth must be a number from 1 to {TREE_DEPTH_MAX}"));
+                    2
+                }
+            },
+        };
         self.pdf_preview = get("pdf_preview").unwrap_or_else(|| "auto".into());
         if !["auto", "page", "text"].contains(&self.pdf_preview.as_str()) {
             self.warnings.push("config: pdf_preview must be auto, page or text".into());
@@ -440,6 +452,7 @@ impl Config {
             "sort" => self.sort = v.into(),
             "sort_reverse" => self.sort_reverse = b,
             "pdf_preview" => self.pdf_preview = v.into(),
+            "tree_depth" => self.tree_depth = v.parse().unwrap_or(2).clamp(1, TREE_DEPTH_MAX),
             "image_renderer" => self.image_renderer = v.into(),
             _ => {}
         }
@@ -464,6 +477,8 @@ impl Config {
         }
     }
 }
+
+pub const TREE_DEPTH_MAX: usize = 4;
 
 pub fn default_config_text() -> String {
     let mut out: Vec<String> = vec![
@@ -503,6 +518,8 @@ pub fn default_config_text() -> String {
         "zoxide = yes".into(),
         "; how pictures are drawn: auto, kitty, iterm (inline images), sixel, truecolor or 256".into(),
         "image_renderer = auto".into(),
+        "; folder previews: a tree this many levels deep (1 = a plain list, up to 4)".into(),
+        "tree_depth = 2".into(),
         "; PDF preview: auto (page pictures on kitty/sixel terminals, text elsewhere),".into(),
         ";   page (always a picture of page 1, needs poppler) or text".into(),
         "pdf_preview = auto".into(),

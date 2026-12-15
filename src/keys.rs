@@ -23,7 +23,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("filter", "Filter entries", "View"),
     ("clear", "Clear filter and marks", "View"),
     ("toggle_hidden", "Show / hide hidden files", "View"),
-    ("view", "Read the file full screen (scroll, search)", "View"),
+    ("view", "Read the file full screen, or a folder as a tree (scroll, search)", "View"),
     ("toggle_render", "Markdown / JSON / CSV: rendered or raw", "View"),
     ("preview_down", "Scroll the preview down", "View"),
     ("preview_up", "Scroll the preview up", "View"),

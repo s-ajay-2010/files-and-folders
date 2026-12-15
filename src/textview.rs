@@ -16,6 +16,9 @@ use crate::ui::Line;
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LINES: usize = 100_000;
+/// A folder's tree in the reader: this deep, at most this many lines.
+const TREE_DEPTH: usize = 8;
+const TREE_LINES: usize = 20_000;
 const READING_WIDTH: usize = 100; // rendered Markdown wraps at most this wide
 const HIGHLIGHT_LIMIT: usize = 1024 * 1024; // bigger files are shown plain, to stay quick
 
@@ -80,6 +83,8 @@ struct TextView {
     truncated: bool,
     wrap: bool,
     highlight: bool,
+    /// a folder: its tree, shown instead of a file's text
+    tree: Option<Vec<Line>>,
 }
 
 impl TextView {
@@ -101,12 +106,19 @@ impl TextView {
             truncated: false,
             wrap: false,
             highlight: app.cfg.highlight,
+            tree: None,
         };
         tv.read(app);
         tv
     }
 
     fn read(&mut self, app: &mut App) {
+        if self.entry.is_dir {
+            self.tree = Some(crate::preview::tree_lines(&self.entry.path, TREE_DEPTH, TREE_LINES, app.pane().show_hidden));
+            self.wrap = false;
+            self.cache.clear();
+            return;
+        }
         let data = match app.local_copy(&self.entry) {
             Some(p) => {
                 use std::io::Read;
@@ -154,6 +166,9 @@ impl TextView {
     fn build(&self, width: usize) -> Vec<Line> {
         if let Some(e) = &self.error {
             return vec![vec![(e.clone(), "error".into())]];
+        }
+        if let Some(t) = &self.tree {
+            return t.clone();
         }
         if self.binary {
             return crate::preview::hex_lines(&self.data, MAX_LINES, if width >= 78 { 16 } else { 8 });

@@ -602,9 +602,10 @@ impl App {
             let (key, build) = self.text_job(&cur, cols);
             self.draw_scrolled(&cur, &key, build, 1, px, cols, lh);
         } else {
-            let key = format!("{}\0{}\0{lh}\0{}", cur.path, cur.mtime(), self.pane().show_hidden);
+            let depth = self.cfg.tree_depth;
+            let key = format!("{}\0{}\0{lh}\0{}\0{depth}", cur.path, cur.mtime(), self.pane().show_hidden);
             if self.files.dir_preview.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
-                let lines = crate::preview::build_preview(&cur, lh as usize, self.pane().show_hidden);
+                let lines = crate::preview::build_preview(&cur, lh as usize, self.pane().show_hidden, depth);
                 self.files.dir_preview = Some((key, lines));
             }
             let lines = self.files.dir_preview.as_ref().unwrap().1.clone();
@@ -1056,8 +1057,8 @@ impl App {
             }
             "view" => {
                 if let Some(cur) = self.current() {
-                    if !cur.is_dir {
-                        crate::textview::view(self, &cur);
+                    if !(cur.is_dir && cur.in_archive()) {
+                        crate::textview::view(self, &cur); // a folder: its tree
                     }
                 }
             }
