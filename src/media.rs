@@ -99,7 +99,10 @@ pub fn fmt_num(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-static PROBE_CACHE: OnceLock<Mutex<Vec<((String, u64, i64), MediaInfo)>>> = OnceLock::new();
+/// (path, size, mtime in ns): a file version.
+type FileVersion = (String, u64, i64);
+
+static PROBE_CACHE: OnceLock<Mutex<Vec<(FileVersion, MediaInfo)>>> = OnceLock::new();
 
 /// Details from ffprobe, remembered per file version.
 pub fn probe(path: &str) -> Result<MediaInfo, String> {

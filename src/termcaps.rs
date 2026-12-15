@@ -5,6 +5,7 @@
 //!   - cell size in pixels     (CSI 16 t)
 //!   - primary device attributes (DA1; a '4' in the reply means sixel support).
 //!     Almost every terminal answers DA1, so its reply also ends the wait.
+//!
 //! Environment variables fill in the rest (COLORTERM for 24-bit colour).
 
 use std::time::{Duration, Instant};

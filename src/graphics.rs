@@ -21,10 +21,13 @@ pub enum Payload {
     Kitty { w: u32, h: u32, b64: Vec<u8> },
 }
 
+/// Rows of character cells as (fg, bg) colour numbers; -1 = the default colour.
+pub type Cells = Vec<Vec<(i16, i16)>>;
+
 #[derive(Clone)]
 pub struct Picture {
     pub size: (i32, i32), // cells covered
-    pub cells: Option<Arc<Vec<Vec<(i16, i16)>>>>, // 256-colour cells (fg, bg; -1 = default)
+    pub cells: Option<Arc<Cells>>, // 256-colour cells
     pub payload: Option<Arc<Payload>>,
     pub info: String,
 }
@@ -363,18 +366,16 @@ pub fn sixel_indexed(idx: &[u8], palette: &[(u8, u8, u8)], w: usize, h: usize) -
     putu(&mut out, w as u32);
     out.push(b';');
     putu(&mut out, h as u32);
-    for c in 0..256 {
-        if used[c] {
-            let (r, g, b) = palette.get(c).copied().unwrap_or((0, 0, 0));
-            out.push(b'#');
-            putu(&mut out, c as u32);
-            out.extend_from_slice(b";2;");
-            putu(&mut out, r as u32 * 100 / 255);
-            out.push(b';');
-            putu(&mut out, g as u32 * 100 / 255);
-            out.push(b';');
-            putu(&mut out, b as u32 * 100 / 255);
-        }
+    for (c, _) in used.iter().enumerate().filter(|(_, u)| **u) {
+        let (r, g, b) = palette.get(c).copied().unwrap_or((0, 0, 0));
+        out.push(b'#');
+        putu(&mut out, c as u32);
+        out.extend_from_slice(b";2;");
+        putu(&mut out, r as u32 * 100 / 255);
+        out.push(b';');
+        putu(&mut out, g as u32 * 100 / 255);
+        out.push(b';');
+        putu(&mut out, b as u32 * 100 / 255);
     }
     let bands = h.div_ceil(6);
     let mut bits = vec![0u8; 256 * w];
@@ -399,9 +400,7 @@ pub fn sixel_indexed(idx: &[u8], palette: &[(u8, u8, u8)], w: usize, h: usize) -
                 continue;
             }
             if first {
-                for _ in 0..band - band_prev {
-                    out.push(b'-');
-                }
+                out.extend(std::iter::repeat_n(b'-', band - band_prev));
                 band_prev = band;
                 first = false;
             } else {

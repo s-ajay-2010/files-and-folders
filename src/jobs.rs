@@ -90,11 +90,11 @@ impl Job {
     pub fn percent(&self) -> u64 {
         let tb = self.st.total_bytes.load(Ordering::Relaxed);
         let tf = self.st.total_files.load(Ordering::Relaxed);
-        if tb > 0 {
-            return (self.st.done_bytes.load(Ordering::Relaxed) * 100 / tb).min(100);
+        if let Some(p) = (self.st.done_bytes.load(Ordering::Relaxed) * 100).checked_div(tb) {
+            return p.min(100);
         }
-        if tf > 0 {
-            return (self.st.done_files.load(Ordering::Relaxed) * 100 / tf).min(100);
+        if let Some(p) = (self.st.done_files.load(Ordering::Relaxed) * 100).checked_div(tf) {
+            return p.min(100);
         }
         if self.active() {
             0

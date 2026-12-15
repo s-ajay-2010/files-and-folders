@@ -31,8 +31,8 @@ jobs:
           SDL_AUDIODRIVER: dummy # ffplay must not need a sound card
       - name: Man page is current
         run: ./target/release/fx --man | diff - docs/fx.1
-      - name: Clippy (errors only)
-        run: cargo clippy --release --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+      - name: Clippy (no warnings)
+        run: cargo clippy --release --locked --all-targets -- -D warnings
 
   msrv:
     name: Builds with Rust 1.89 (rust-version)

@@ -15,6 +15,12 @@ use crate::util::{center, ljust};
 pub type Seg = (String, String);
 pub type Line = Vec<Seg>;
 
+
+/// A box on screen: (y, x, cols, rows).
+pub type Rect = (i32, i32, i32, i32);
+
+/// A picture drawn on the terminal: (key, where, renderer).
+type Shown = (String, Rect, String);
 pub struct Ui {
     pub term: Term,
     pub screen: Screen,
@@ -22,7 +28,7 @@ pub struct Ui {
     pub caps: TermCaps,
     pub hover: Hover,
     pub overlays: Vec<Overlay>,          // requested for the frame being drawn
-    shown: Vec<(String, (i32, i32, i32, i32), String)>, // (key, rect, mode) on the terminal now
+    shown: Vec<Shown>, // pictures on the terminal now
     graphics_dirty: bool,
     pub kitty_ids: HashMap<String, u32>, // picture key -> kitty image id already sent
     pub deferred: i32,                   // > 0: build the screen, don't send it yet
@@ -146,7 +152,7 @@ impl Ui {
         }
     }
 
-    fn repaint_lines(&mut self, shown: &[(String, (i32, i32, i32, i32), String)]) {
+    fn repaint_lines(&mut self, shown: &[Shown]) {
         for (_, (y, _, _, rows), mode) in shown {
             if mode != "kitty" {
                 self.screen.invalidate_rows(*y, *rows);

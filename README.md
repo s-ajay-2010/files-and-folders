@@ -482,7 +482,7 @@ cargo test --release       # unit tests and terminal UI tests
 **CI** (`.github/workflows/ci.yml`) runs on every push and pull request, and weekly:
 - the full test suite with FFmpeg and ripgrep installed
 - a check that the man page is current
-- clippy's correctness checks
+- clippy, with any warning failing the build
 - a build with Rust 1.89, the oldest supported version
 - `cargo audit` against the RustSec advisory database
 

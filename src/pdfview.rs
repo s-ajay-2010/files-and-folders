@@ -43,7 +43,8 @@ pub fn info_line(info: &PdfInfo, page: usize) -> String {
 }
 
 /// Info line + the page's text. Returns the number of text lines (for scrolling).
-fn draw_text(app: &mut App, e: &Arc<Entry>, page: usize, y: i32, x: i32, cols: i32, rows: i32, scroll: usize) -> usize {
+fn draw_text(app: &mut App, e: &Arc<Entry>, page: usize, area: crate::ui::Rect, scroll: usize) -> usize {
+    let (y, x, cols, rows) = area;
     let key = format!("pdf-text\0{}\0{}\0{page}", e.path, e.mtime());
     let ent = e.clone();
     let result = app.files.loader.request(&key, move || {
@@ -83,9 +84,9 @@ fn draw_text(app: &mut App, e: &Arc<Entry>, page: usize, y: i32, x: i32, cols: i
 
 pub fn draw_preview(app: &mut App, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32) {
     if prefers_pages(app) {
-        app.draw_picture(e, y, x, cols, rows, false, Source::PdfPage(1));
+        app.draw_picture(e, (y, x, cols, rows), false, Source::PdfPage(1));
     } else {
-        draw_text(app, e, 1, y, x, cols, rows, 0);
+        draw_text(app, e, 1, (y, x, cols, rows), 0);
     }
 }
 
@@ -108,9 +109,9 @@ pub fn view(app: &mut App, e: &Arc<Entry>) {
         app.ui.bar(0, &format!(" {}   page {page}/{pages}   ({})", e.name, if page_mode { "page" } else { "text" }), "header");
         let mut total = 0;
         if page_mode {
-            app.draw_picture(e, 2, 0, w, h - 3, true, Source::PdfPage(page));
+            app.draw_picture(e, (2, 0, w, h - 3), true, Source::PdfPage(page));
         } else {
-            total = draw_text(app, e, page, 2, 2, w - 4, h - 3, scroll);
+            total = draw_text(app, e, page, (2, 2, w - 4, h - 3), scroll);
         }
         let hint = format!(" ←/→ page   g/G first/last   t page/text{}   any other key: back", if page_mode { "" } else { "   j/k scroll" });
         app.ui.bar(h - 1, &hint, "status");

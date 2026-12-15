@@ -29,6 +29,8 @@ use crate::util::{basename, dirname, join, ljust, short};
 pub const HOVER_SELECT_DELAY: f64 = 0.15;
 pub const PREVIEW_BYTES: usize = 256 * 1024;
 pub const PREVIEW_LINES: usize = 3000;
+/// Makes a text preview of at most n lines (n: what's on screen first, then more).
+type LinesBuilder = Arc<dyn Fn(usize) -> Loaded + Send + Sync>;
 /// Seconds on a video before its player decoder is started (not for every
 /// video scrolled past).
 const WARM_DELAY: f64 = 0.35;
@@ -572,7 +574,7 @@ impl App {
             self.want_warm(None);
         }
         if self.can_show_picture(&cur) {
-            self.draw_picture(&cur, 1, px, cols, lh, false, Source::File);
+            self.draw_picture(&cur, (1, px, cols, lh), false, Source::File);
         } else if !cur.is_dir && crate::pdf::is_pdf(&cur.name) {
             crate::pdfview::draw_preview(self, &cur, 1, px, cols, lh);
         } else if !cur.is_dir && crate::media::is_media(&cur.name) {
@@ -600,7 +602,7 @@ impl App {
             }
         } else if cur.in_archive() || (!cur.is_dir && !cur.broken() && cur.is_regular()) {
             let (key, build) = self.text_job(&cur, cols);
-            self.draw_scrolled(&cur, &key, build, 1, px, cols, lh);
+            self.draw_scrolled(&cur, &key, build, (1, px, cols, lh));
         } else {
             let depth = self.cfg.tree_depth;
             let key = format!("{}\0{}\0{lh}\0{}\0{depth}", cur.path, cur.mtime(), self.pane().show_hidden);
@@ -616,8 +618,7 @@ impl App {
     }
 
     /// The loader key and a builder (taking how many lines to make) for a text preview.
-    #[allow(clippy::type_complexity)]
-    fn text_job(&self, e: &Arc<Entry>, cols: i32) -> (String, Arc<dyn Fn(usize) -> Loaded + Send + Sync>) {
+    fn text_job(&self, e: &Arc<Entry>, cols: i32) -> (String, LinesBuilder) {
         let (hl, rendered) = (self.cfg.highlight, self.files.rendered);
         let key = format!("text\0{}\0{}\0{hl}\0{cols}\0{rendered}", e.path, e.mtime());
         let e = e.clone();
@@ -687,7 +688,7 @@ impl App {
         if let Some(mi) = &info.media {
             self.want_warm(Some((e, mi)));
             if mi.has_video && self.cfg.image_previews && self.picture_mode().is_some() {
-                self.draw_picture(e, y, x, cols, rows, false, Source::Media);
+                self.draw_picture(e, (y, x, cols, rows), false, Source::Media);
                 return;
             }
         }
@@ -706,8 +707,8 @@ impl App {
     /// for Markdown/JSON/CSV, whether it's rendered or raw.
     /// A scrollable text preview. The lines on screen are built first (fast,
     /// even for slow highlighting), then the rest of the file in the background.
-    #[allow(clippy::type_complexity)]
-    fn draw_scrolled(&mut self, e: &Entry, key: &str, build: Arc<dyn Fn(usize) -> Loaded + Send + Sync>, y: i32, x: i32, cols: i32, rows: i32) {
+    fn draw_scrolled(&mut self, e: &Entry, key: &str, build: LinesBuilder, area: crate::ui::Rect) {
+        let (y, x, cols, rows) = area;
         if e.path != self.files.preview_for {
             self.files.preview_for = e.path.clone();
             self.files.preview_scroll = 0;
@@ -858,7 +859,8 @@ impl App {
     }
 
     /// An info line, then the picture below it (decoded in the background).
-    pub fn draw_picture(&mut self, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32, center: bool, source: Source) {
+    pub fn draw_picture(&mut self, e: &Arc<Entry>, area: crate::ui::Rect, center: bool, source: Source) {
+        let (y, x, cols, rows) = area;
         let Some(mode) = self.picture_mode() else { return };
         let Some((key, job)) = self.picture_job(e, cols, rows, source.clone()) else { return };
         let result = self.files.loader.request(&key, job);
@@ -901,7 +903,7 @@ impl App {
             self.ui.erase();
             let (h, w) = self.ui.size();
             self.ui.bar(0, &format!(" {}   ({}/{})", pic.name, index + 1, pics.len()), "header");
-            self.draw_picture(&pic, 2, 0, w, h - 3, true, Source::File);
+            self.draw_picture(&pic, (2, 0, w, h - 3), true, Source::File);
             self.ui.bar(h - 1, " ←/→ previous / next picture    any other key: back", "status");
             self.ui.present();
             let busy = busy0 || self.files.loader.busy() || self.files.loader.version() != before;
@@ -1862,14 +1864,10 @@ impl App {
                     }
                     return;
                 }
-                Some(_) => {
-                    if self.ui.confirm(&format!("Delete {name} for good?")) {
-                        match trash::purge(item) {
-                            Ok(()) => self.files_info(format!("Deleted {name}")),
-                            Err(e) => self.files_error(format!("Couldn't delete {name}: {e}")),
-                        }
-                    }
-                }
+                Some(_) if self.ui.confirm(&format!("Delete {name} for good?")) => match trash::purge(item) {
+                    Ok(()) => self.files_info(format!("Deleted {name}")),
+                    Err(e) => self.files_error(format!("Couldn't delete {name}: {e}")),
+                },
                 _ => {}
             }
         }

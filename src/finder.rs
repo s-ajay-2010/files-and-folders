@@ -18,6 +18,9 @@ const BIG_INDEX: usize = 50_000; // above this, ranking takes a while: wait for 
 const TYPING_PAUSE: f64 = 0.08;
 const INDEXING_RERANK: f64 = 0.3; // while still indexing, re-rank at most this often
 
+
+/// Search-inside-files results: the hits, how they were found, and for which query.
+type HitsFor = (Vec<GrepHit>, &'static str, Option<String>);
 struct Finder {
     root: String,
     mode: &'static str, // "name" or "grep"
@@ -30,7 +33,7 @@ struct Finder {
     ranked_for: Option<String>,
     ranked_count: usize,
     ranked_at: Instant,
-    hits: Arc<Mutex<(Vec<GrepHit>, &'static str, Option<String>)>>, // (hits, how, for query)
+    hits: Arc<Mutex<HitsFor>>,
     grep_for: Option<String>,
     grep_running: Arc<Mutex<bool>>,
     typed_at: Option<Instant>,
