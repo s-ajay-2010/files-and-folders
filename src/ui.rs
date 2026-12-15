@@ -453,7 +453,7 @@ fn popup_loop(h: &mut dyn Host, title: &str, items: &[String], mut index: usize,
             let i = (first + r) as usize;
             let target = format!("popup:{i}");
             let st = if i == index { ui.painter.cursor(ui.style("text")) } else { ui.hover_style(&target, "text", None) };
-            ui.put(y + 1 + r, x + 1, &ljust(&format!(" {}", items[i]), (w - 2) as usize), st, Some(w - 2));
+            ui.put(y + 1 + r, x + 1, &ljust(&format!(" {}", items[i]), (w - 2).max(0) as usize), st, Some(w - 2));
             if i != index {
                 ui.hover_bar(&target, y + 1 + r, x + 1);
             }

@@ -4,6 +4,11 @@ version = "0.2.0"
 edition = "2021"
 description = "A terminal file explorer with picture, PDF and video previews, archives, search and a built-in player"
 license = "MIT"
+rust-version = "1.88"
+repository = "https://github.com/s-ajay-2010/files-and-folders"
+readme = "README.md"
+keywords = ["file-manager", "tui", "terminal", "explorer", "sixel"]
+categories = ["command-line-utilities", "filesystem"]
 default-run = "fx"
 
 [[bin]]

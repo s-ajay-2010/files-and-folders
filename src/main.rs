@@ -128,6 +128,11 @@ fn main() -> ExitCode {
         println!("{}", config::default_config_text());
         return ExitCode::SUCCESS;
     }
+    let is_tty = |fd| unsafe { libc::isatty(fd) } == 1;
+    if !is_tty(0) || !is_tty(1) {
+        eprintln!("fx: needs a terminal (its input and output can't be a pipe or a file)");
+        return ExitCode::from(1);
+    }
     // fx some/file opens its folder with the file selected
     let mut select = None;
     let mut directory = args.directory.clone();
@@ -151,19 +156,20 @@ fn main() -> ExitCode {
     // put the terminal back even if something goes badly wrong
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        term::write_all(term::MOUSE_OFF);
-        term::write_all(b"\x1b[0m\x1b[?25h\x1b[?1049l");
-        let mut t: libc::termios = unsafe { std::mem::zeroed() };
-        unsafe {
-            if libc::tcgetattr(0, &mut t) == 0 {
-                t.c_lflag |= libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN;
-                t.c_iflag |= libc::ICRNL | libc::IXON;
-                t.c_oflag |= libc::OPOST;
-                libc::tcsetattr(0, libc::TCSANOW, &t);
-            }
-        }
+        term::emergency_restore();
         default_hook(info);
     }));
+    // closing the terminal window or `kill`: stop the players, delete the
+    // temporary files, put the terminal back, then exit
+    term::on_quit_signals(|sig| {
+        media::kill_helpers();
+        media::cleanup();
+        pdf::cleanup();
+        if sig != libc::SIGHUP {
+            term::emergency_restore();
+        }
+        std::process::exit(128 + sig);
+    });
 
     if cfg.first_run {
         cfg.first_run_defaults(); // start from your shell's setup (fish, caelestia)

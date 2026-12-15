@@ -115,6 +115,60 @@ pub fn ioctl_cell_px() -> Option<(u32, u32)> {
     }
 }
 
+/// Put the terminal back to normal from anywhere (panic hook, signal thread):
+/// mouse reports off, cursor shown, main screen back, cooked mode.
+pub fn emergency_restore() {
+    write_all(MOUSE_OFF);
+    write_all(b"\x1b[0m\x1b[?25h\x1b[?1l\x1b>\x1b[?1049l");
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    unsafe {
+        if libc::tcgetattr(0, &mut t) == 0 {
+            t.c_lflag |= libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN;
+            t.c_iflag |= libc::ICRNL | libc::IXON;
+            t.c_oflag |= libc::OPOST;
+            libc::tcsetattr(0, libc::TCSANOW, &t);
+        }
+    }
+}
+
+static mut QUIT_FD: i32 = -1;
+
+extern "C" fn on_quit(sig: i32) {
+    let b = sig as u8;
+    unsafe { libc::write(QUIT_FD, &b as *const u8 as *const libc::c_void, 1) };
+}
+
+/// Run `handler(signal)` on a thread when fx is told to stop: the terminal
+/// closing (SIGHUP), kill (SIGTERM), SIGINT or SIGQUIT from outside.
+pub fn on_quit_signals(handler: fn(i32)) {
+    let (r, w) = pipe();
+    unsafe {
+        // the thread below waits on the read end: make it blocking again
+        let flags = libc::fcntl(r, libc::F_GETFL);
+        libc::fcntl(r, libc::F_SETFL, flags & !libc::O_NONBLOCK);
+        QUIT_FD = w;
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = on_quit as *const () as usize;
+        sa.sa_flags = libc::SA_RESTART;
+        for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT, libc::SIGQUIT] {
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+    std::thread::spawn(move || {
+        let mut b = 0u8;
+        loop {
+            let n = unsafe { libc::read(r, &mut b as *mut u8 as *mut libc::c_void, 1) };
+            if n == 1 {
+                handler(b as i32);
+            } else if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            } else {
+                return;
+            }
+        }
+    });
+}
+
 pub fn write_all(data: &[u8]) {
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(data);

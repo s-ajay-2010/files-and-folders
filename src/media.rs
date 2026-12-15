@@ -242,9 +242,28 @@ pub fn thumbnail(path: &str, info: &MediaInfo, long_side: u32) -> Result<String,
 // playback processes
 // ---------------------------------------------------------------------------
 
+/// Process groups of the ffmpeg / ffplay helpers running now, so that a
+/// fatal signal (the terminal closing) can stop them too.
+static GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+fn track(child: &Option<Child>) {
+    if let Some(c) = child {
+        GROUPS.lock().unwrap_or_else(|e| e.into_inner()).push(c.id() as i32);
+    }
+}
+
+/// Stop every helper at once (used when fx is told to quit by a signal).
+pub fn kill_helpers() {
+    let groups = std::mem::take(&mut *GROUPS.lock().unwrap_or_else(|e| e.into_inner()));
+    for g in groups {
+        unsafe { libc::killpg(g, libc::SIGKILL) };
+    }
+}
+
 /// End a player process (and anything it started) and reap it.
 fn stop_child(child: &mut Child) {
     let pid = child.id() as i32;
+    GROUPS.lock().unwrap_or_else(|e| e.into_inner()).retain(|g| *g != pid);
     unsafe { libc::killpg(pid, libc::SIGTERM) };
     for _ in 0..25 {
         if let Ok(Some(_)) = child.try_wait() {
@@ -316,6 +335,7 @@ impl FrameReader {
             .process_group(0)
             .spawn()
             .ok();
+        track(&child);
         let child = Arc::new(Mutex::new(child));
         let stdout = child.lock().unwrap().as_mut().and_then(|c| c.stdout.take());
         let sh = shared.clone();
@@ -465,6 +485,7 @@ impl AudioPlayer {
             .process_group(0)
             .spawn()
             .ok();
+        track(&self.child);
         true
     }
 

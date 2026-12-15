@@ -203,6 +203,11 @@ impl Fx {
         self
     }
 
+    #[allow(dead_code)]
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Write bytes without waiting.
     #[allow(dead_code)]
     pub fn send(&mut self, text: &str) {
@@ -361,6 +366,14 @@ impl Fx {
 
 impl Drop for Fx {
     fn drop(&mut self) {
+        // SIGTERM first, so fx deletes its temporary files; then make sure
+        unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
+        for _ in 0..50 {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

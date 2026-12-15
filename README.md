@@ -53,7 +53,7 @@ It is one Rust binary that starts in about 10 ms. Pictures, highlighting and arc
 
 ## Install
 
-Building fx needs Rust 1.80 or later:
+Building fx needs Rust 1.88 or later:
 
 ```sh
 git clone https://github.com/s-ajay-2010/files-and-folders
