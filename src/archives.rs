@@ -697,4 +697,32 @@ mod tests {
         assert_eq!(a.read("notes.txt", None).unwrap(), b"plain text");
         assert_eq!(a.summary(), (1, 10));
     }
+
+    #[test]
+    fn tar_bz2_and_xz_read() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let mut tarball = Vec::new();
+        {
+            let mut b = tar::Builder::new(&mut tarball);
+            let mut h = tar::Header::new_gnu();
+            h.set_size(5);
+            h.set_mode(0o644);
+            h.set_cksum();
+            b.append_data(&mut h, "x/hello.txt", &b"hello"[..]).unwrap();
+            b.finish().unwrap();
+        }
+        let bz = dir.path().join("t.tar.bz2");
+        let mut e = bzip2::write::BzEncoder::new(File::create(&bz).unwrap(), bzip2::Compression::default());
+        e.write_all(&tarball).unwrap();
+        e.finish().unwrap();
+        let xz = dir.path().join("t.tar.xz");
+        let mut e = xz2::write::XzEncoder::new(File::create(&xz).unwrap(), 6);
+        e.write_all(&tarball).unwrap();
+        e.finish().unwrap();
+        for p in [bz, xz] {
+            let a = open_archive(p.to_str().unwrap()).unwrap();
+            assert_eq!(a.read("x/hello.txt", None).unwrap(), b"hello", "{}", p.display());
+        }
+    }
 }

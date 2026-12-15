@@ -1,6 +1,6 @@
 [package]
 name = "fx"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "A terminal file explorer with picture, PDF and video previews, archives, search and a built-in player"
 license = "MIT"
@@ -25,8 +25,8 @@ flate2 = "1"
 tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tar = "0.4"
-bzip2 = "0.5"
-xz2 = "0.1"
+bzip2 = { version = "0.5", default-features = false, features = ["libbz2-rs-sys"] }
+xz2 = { version = "0.1", features = ["static"] }
 zstd = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm", "tga", "rayon"] }
 color_quant = "1"

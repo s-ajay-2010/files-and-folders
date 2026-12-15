@@ -55,7 +55,18 @@ It is one Rust binary that starts in about 10 ms. Pictures, highlighting and arc
 
 ## Install
 
-Building fx needs Rust 1.89 or later:
+**Prebuilt binary (Linux x86_64 or ARM64):** download the archive for your machine from the [latest release](https://github.com/s-ajay-2010/files-and-folders/releases/latest). The binaries are static, so they run on any Linux distribution.
+
+```sh
+arch=$(uname -m)    # x86_64 or aarch64
+curl -fsSLO "https://github.com/s-ajay-2010/files-and-folders/releases/download/v0.3.0/fx-0.3.0-$arch-unknown-linux-musl.tar.gz"
+tar xzf fx-0.3.0-$arch-unknown-linux-musl.tar.gz
+install -Dm755 fx-0.3.0-$arch-unknown-linux-musl/fx ~/.local/bin/fx
+```
+
+Each archive has a `.sha256` file next to it for checking the download, and contains the man page (`fx.1`) and the fish function (`fx.fish`).
+
+**From source:** building fx needs Rust 1.89 or later:
 
 ```sh
 git clone https://github.com/s-ajay-2010/files-and-folders
@@ -465,6 +476,8 @@ cargo test --release       # unit tests and terminal UI tests
   ```sh
   cargo test --release --test perf_previews -- --ignored --nocapture
   ```
+
+**Releases:** pushing a tag like `v0.3.0` runs `.github/workflows/release.yml`. It builds static binaries for x86_64 and ARM64 (musl) and creates the GitHub release, taking its notes from `CHANGELOG.md`.
 
 **CI** (`.github/workflows/ci.yml`) runs on every push and pull request, and weekly:
 - the full test suite with FFmpeg and ripgrep installed
