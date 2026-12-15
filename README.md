@@ -1,5 +1,7 @@
 # fx
 
+[![CI](https://github.com/s-ajay-2010/files-and-folders/actions/workflows/ci.yml/badge.svg)](https://github.com/s-ajay-2010/files-and-folders/actions/workflows/ci.yml)
+
 **A fast terminal file explorer with real previews.** Browse folders, read code and Markdown, look at pictures and PDFs, play video, and open archives, all without leaving the terminal.
 
 ```
@@ -53,7 +55,7 @@ It is one Rust binary that starts in about 10 ms. Pictures, highlighting and arc
 
 ## Install
 
-Building fx needs Rust 1.88 or later:
+Building fx needs Rust 1.89 or later:
 
 ```sh
 git clone https://github.com/s-ajay-2010/files-and-folders
@@ -451,6 +453,13 @@ cargo test --release       # unit tests and terminal UI tests
   ```sh
   cargo test --release --test perf_previews -- --ignored --nocapture
   ```
+
+**CI** (`.github/workflows/ci.yml`) runs on every push and pull request, and weekly:
+- the full test suite with FFmpeg and ripgrep installed
+- a check that the man page is current
+- clippy's correctness checks
+- a build with Rust 1.89, the oldest supported version
+- `cargo audit` against the RustSec advisory database
 
 **Adding an action:**
 1. Add it to `ACTIONS` and to both presets in `src/keys.rs`.

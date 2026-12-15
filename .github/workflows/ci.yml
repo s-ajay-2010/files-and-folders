@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays: catch new advisories for unchanged code
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Programs the terminal UI tests use
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg ripgrep file
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Tests (unit and terminal UI)
+        run: cargo test --release --locked
+        env:
+          SDL_AUDIODRIVER: dummy # ffplay must not need a sound card
+      - name: Man page is current
+        run: ./target/release/fx --man | diff - docs/fx.1
+      - name: Clippy (errors only)
+        run: cargo clippy --release --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+
+  msrv:
+    name: Builds with Rust 1.89 (rust-version)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit

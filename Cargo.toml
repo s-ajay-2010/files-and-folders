@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 description = "A terminal file explorer with picture, PDF and video previews, archives, search and a built-in player"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.89"
 repository = "https://github.com/s-ajay-2010/files-and-folders"
 readme = "README.md"
 keywords = ["file-manager", "tui", "terminal", "explorer", "sixel"]
@@ -23,7 +23,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 flate2 = "1"
 tempfile = "3"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tar = "0.4"
 bzip2 = "0.5"
 xz2 = "0.1"

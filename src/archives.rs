@@ -244,6 +244,7 @@ fn list_zip(path: &str) -> Result<Vec<MemberInfo>, String> {
             Ok(e) => e,
             Err(_) => continue,
         };
+        let Ok(name) = e.name().map(|n| n.into_owned()) else { continue }; // a name zip can't decode
         let mode = e.unix_mode().unwrap_or(0);
         let is_link = mode & libc::S_IFMT == libc::S_IFLNK;
         let mtime = e
@@ -251,8 +252,8 @@ fn list_zip(path: &str) -> Result<Vec<MemberInfo>, String> {
             .filter(|d| d.year() > 1980)
             .map(|d| zip_time(d.year() as i32, d.month() as i32, d.day() as i32, d.hour() as i32, d.minute() as i32, d.second() as i32))
             .unwrap_or(0.0);
-        let mut m = MemberInfo::new(e.name(), e.is_dir(), e.size(), mtime, if is_link || mode == 0 { 0 } else { mode }, if is_link { Some("?".into()) } else { None });
-        m.raw = e.name().to_string();
+        let mut m = MemberInfo::new(&name, e.is_dir(), e.size(), mtime, if is_link || mode == 0 { 0 } else { mode }, if is_link { Some("?".into()) } else { None });
+        m.raw = name;
         out.push(m);
     }
     Ok(out)

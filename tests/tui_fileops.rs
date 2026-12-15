@@ -96,7 +96,7 @@ fn compress() {
         assert!(fx.wait_for("Created pack.zip"));
     }
     let mut z = zip::ZipArchive::new(std::fs::File::open(t.path("work/pack.zip")).unwrap()).unwrap();
-    let mut names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+    let mut names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["a.txt", "b.txt"]);
 }
