@@ -891,7 +891,7 @@ impl App {
 
     /// Full-screen picture view. ←/→ (or j/k, Space) step through the
     /// pictures in this directory; any other key goes back.
-    fn view_picture(&mut self, entry: &Arc<Entry>) {
+    pub fn view_picture(&mut self, entry: &Arc<Entry>) {
         let pics: Entries = self.pane().entries.iter().filter(|e| !e.is_dir && is_image(&e.name)).cloned().collect();
         let mut index = pics.iter().position(|e| e.path == entry.path).unwrap_or(0);
         loop {
@@ -1139,6 +1139,7 @@ impl App {
             "trash_bin" => self.do_trash_bin(),
             "open_with" => self.do_open_with(),
             "diff" => self.do_diff(),
+            "gallery" => crate::gallery::show(self),
             "edit" => {
                 if let Some(cur) = self.current() {
                     if !cur.is_dir {

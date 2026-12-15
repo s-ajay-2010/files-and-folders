@@ -18,6 +18,7 @@ mod finder;
 mod fishenv;
 mod fs;
 mod gitstatus;
+mod gallery;
 mod graphics;
 mod highlight;
 mod hover;

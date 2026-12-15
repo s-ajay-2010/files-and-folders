@@ -210,6 +210,8 @@ Built-in formats are PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, PNM and TGA. EXIF rot
 
 Enter shows a picture full screen, and `←` `→` step through the pictures in the folder.
 
+**Picture grid:** `I` shows every picture in the folder as a grid of thumbnails, made by a few background threads with the visible ones first. Arrow keys or `hjkl` move, Enter opens the full-screen viewer, and `q` goes back to the list with that picture selected. The mouse works too: click to select, double-click to open, wheel to scroll.
+
 fx asks the terminal what it can draw and picks the best way:
 
 | Renderer | Terminals | Looks |
@@ -402,6 +404,7 @@ Every action and its default keys. Change them in the Help tab.
 | Choose a colour theme | `T` | `F12` |
 | Details about the selected item | `i` | `i` |
 | Compare two files side by side (two marked, or one in each pane) | `=` | `=` |
+| The pictures in this folder as a grid of thumbnails | `I` | `I` |
 | Calculate folder sizes | `U` | `U` |
 | Switch pane (opens a second pane) | `w` | `Ctrl-W` |
 | One pane / two panes | `W` | `Ctrl-X` |
@@ -488,6 +491,7 @@ cargo test --release       # unit tests and terminal UI tests
 | `archives.rs` | reading zip / tar / compressed / 7z, extracting, creating |
 | `fs.rs`, `trash.rs`, `jobs.rs`, `bulkrename.rs` | listing and sorting, the freedesktop trash, background jobs, bulk rename |
 | `diffview.rs` | the side-by-side diff of two files |
+| `gallery.rs` | the picture grid and its thumbnail workers |
 | `finder.rs`, `search.rs`, `bookmarks.rs` | fuzzy find, search inside files, bookmarks and history |
 | `openwith.rs` | `.desktop` applications for Open with… |
 | `gitstatus.rs`, `dirsize.rs`, `info.rs` | git marks, folder sizes, the details popup |
