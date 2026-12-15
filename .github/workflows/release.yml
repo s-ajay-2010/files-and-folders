@@ -39,7 +39,7 @@ jobs:
         run: |
           bin=target/${{ matrix.target }}/release/fx
           file "$bin"
-          file "$bin" | grep -q "statically linked"
+          file "$bin" | grep -q -E "statically linked|static-pie linked"
           "$bin" --version
       - name: Package
         id: pkg
