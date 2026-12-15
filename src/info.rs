@@ -58,9 +58,14 @@ pub fn describe(app: &mut App, e: &Entry) -> Vec<(String, String)> {
         let keys = app.cfg.keymap.keys_for("dir_sizes");
         rows.push((
             "Size".into(),
-            match total {
-                Some(t) => format!("{} ({} bytes)", human_size(t), thousands(t)),
-                None => format!("not calculated yet{}", keys.first().map(|k| format!(" (press {k} in the list)")).unwrap_or_default()),
+            match (total, app.files.sizer.estimate(&e.path, e.mtime())) {
+                (Some(t), _) => format!("{} ({} bytes)", human_size(t), thousands(t)),
+                (None, Some(t)) => format!(
+                    "about {} (measured in an earlier run{})",
+                    human_size(t),
+                    keys.first().map(|k| format!("; {k} in the list measures again")).unwrap_or_default()
+                ),
+                (None, None) => format!("not calculated yet{}", keys.first().map(|k| format!(" (press {k} in the list)")).unwrap_or_default()),
             },
         ));
     } else {

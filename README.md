@@ -152,7 +152,7 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 
 Folders stay on top. The last item in the menu saves the current order as the default. `s` cycles through the sort orders and `r` reverses the order.
 
-**Folder sizes:** `U` adds up every folder here in the background. Sorting by size does this automatically.
+**Folder sizes:** `U` adds up every folder here in the background. Sorting by size does this automatically. Totals are saved in `~/.cache/fx/dirsizes.json`, so the next time you open a folder its sizes appear at once, marked `≈`. They may be out of date if something changed deeper inside, so `U` measures again.
 
 **Git:** in a repository, each name gets a one-letter status mark and the status bar shows the branch. The marks are `M` modified, `A` added, `R` renamed, `D` deleted, `?` untracked, `!` ignored and `U` conflict. A folder shows the most important mark of anything inside it.
 

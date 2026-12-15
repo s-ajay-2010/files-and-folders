@@ -102,7 +102,7 @@ impl Fx {
                 (t.path().to_path_buf(), Some(t))
             }
         };
-        for d in ["config", "data", "state"] {
+        for d in ["config", "data", "state", "cache"] {
             fs::create_dir_all(home.join(d).join("fx")).unwrap();
         }
         if let Some(c) = &opts.config {
@@ -116,6 +116,7 @@ impl Fx {
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
             .env("EDITOR", "true")
             .env("VISUAL", "")
             .env_remove("TMUX")

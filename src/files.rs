@@ -171,7 +171,8 @@ impl App {
                 let folders: Vec<(String, f64)> = entries.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.mtime())).collect();
                 f.sizer.request(folders);
                 for e in entries.iter().filter(|e| e.is_dir) {
-                    e.set_size(f.sizer.size(&e.path, e.mtime()).unwrap_or(0));
+                    // an earlier run's total sorts at once; the new one re-sorts when it arrives
+                    e.set_size(f.sizer.size_or_estimate(&e.path, e.mtime()).unwrap_or(0));
                 }
                 entries = crate::fs::arrange(&entries, true, "", "size", pane.sort_reverse);
             }
@@ -369,8 +370,12 @@ impl App {
         }
         match self.files.sizer.size(&e.path, e.mtime()) {
             Some(total) => human_size(total),
-            None if self.files.sizer.queued(&e.path) => "…".into(),
-            None => String::new(),
+            None => match self.files.sizer.estimate(&e.path, e.mtime()) {
+                // measured by an earlier run: may be out of date until measured again
+                Some(total) => format!("≈{}", human_size(total)),
+                None if self.files.sizer.queued(&e.path) => "…".into(),
+                None => String::new(),
+            },
         }
     }
 

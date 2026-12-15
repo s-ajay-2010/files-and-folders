@@ -67,6 +67,10 @@ pub fn state_home() -> String {
     xdg("XDG_STATE_HOME", "~/.local/state")
 }
 
+pub fn cache_home() -> String {
+    xdg("XDG_CACHE_HOME", "~/.cache")
+}
+
 pub fn data_home() -> String {
     xdg("XDG_DATA_HOME", "~/.local/share")
 }
