@@ -22,8 +22,10 @@
   - syntax-highlighted code; rendered Markdown, JSON and CSV
   - hex dumps of binary files
   - pictures in real pixels (kitty, sixel, inline images) or colour blocks
-  - PDF pages, video thumbnails, and what is inside archives
-- **A built-in player** for video and audio, at up to 30 fps in sixel terminals such as foot.
+  - PDF pages, video thumbnails, what is inside archives, and folders as trees
+  - the files next to the cursor are prepared in advance, so moving through a folder is instant
+- **A picture grid** of any folder's photos, and **side-by-side diffs** of two files.
+- **A built-in player** for video and audio, at up to 30 fps in sixel terminals such as foot, with the first frame ready before you press Enter.
 - **File management:**
   - trash, with undo
   - background copies with progress
@@ -129,7 +131,8 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 | `Space` | mark (then act on all marked files) |
 | `y` `x` `p` (`F5` `F6` `Ctrl-V`) | copy, cut, paste |
 | `D` (`F8`) / `u` | move to trash / undo |
-| `v` | read the file full screen |
+| `v` | read the file full screen (on a folder: its whole tree) |
+| `I` / `=` | picture grid of the folder / compare two marked files |
 | `?` (`F1`) | every key, and rebind them |
 | `q` (`F10`) | quit |
 
