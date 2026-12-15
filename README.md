@@ -241,6 +241,8 @@ Videos show a frame from about 10% in, along with resolution, length, codec and 
 | `m`, `-` `+` | mute, volume |
 | `q` | back |
 
+When you rest on a video for a moment, fx starts decoding it in the background (paused after a few frames), so Enter shows the first frame at once, even for 4K. Moving to another file stops it.
+
 `ffmpeg` decodes frames sized to your terminal and `ffplay` plays the sound. Both follow one clock, and late frames are dropped so the picture keeps up with the sound.
 
 | Terminal | Frames |

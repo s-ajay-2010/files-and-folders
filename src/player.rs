@@ -53,14 +53,7 @@ impl Player {
     }
 
     fn mode(&self, app: &App) -> &'static str {
-        match app.picture_mode() {
-            Some("kitty") => "kitty",
-            Some("iterm") => "iterm",
-            Some("sixel") => "sixel",
-            Some("truecolor") => "truecolor",
-            _ if app.ui.caps.truecolor => "truecolor",
-            _ => "256",
-        }
+        play_mode(app)
     }
 
     fn area(app: &App) -> (i32, i32, i32, i32) {
@@ -68,36 +61,12 @@ impl Player {
         (1, 0, w, (h - 3).max(1)) // y, x, cols, rows
     }
 
-    /// Pixel size to decode frames at, for the current renderer and area.
     fn frame_size(&self, app: &App) -> (u32, u32) {
-        let (_, _, cols, rows) = Self::area(app);
-        let (cw, ch) = app.ui.caps.cell_px.unwrap_or((8, 16));
-        let (vw, vh) = (self.info.width.max(16), self.info.height.max(9));
-        let (cols, rows) = (cols as u32, rows as u32);
-        let (tw, th) = match self.mode(app) {
-            "kitty" => Target::new((cols * cw).min(800), (rows * ch).min(450)).size(vw, vh),
-            "sixel" => {
-                // real pixels at the terminal's own size (sixel isn't scaled), capped
-                // so the encoder keeps up with 30 fps
-                let (w, h) = Target::new((cols * cw).min(960), (rows * ch).min(540)).size(vw, vh);
-                (w - w % 2, (h - h % 6).max(6))
-            }
-            "iterm" => {
-                let (w, h) = Target::new((cols * cw).min(960), (rows * ch).min(540)).size(vw, vh);
-                (w - w % 2, h - h % 2) // MJPEG wants even sizes
-            }
-            _ => {
-                let t = Target { px_aspect: (ch as f64 / cw as f64) / 2.0, ..Target::new(cols, rows * 2) };
-                let (w, h) = t.size(vw, vh);
-                (w, h - h % 2) // half blocks need pairs of rows
-            }
-        };
-        (tw.max(2), th.max(2))
+        frame_size(app, &self.info)
     }
 
     fn fps(&self, app: &App) -> f64 {
-        let src = if self.info.fps > 0.0 { self.info.fps } else { 25.0 };
-        src.min(if self.mode(app) == "kitty" { 24.0 } else { 30.0 })
+        play_fps(app, &self.info)
     }
 
     fn stop_streams(&mut self) {
@@ -116,12 +85,11 @@ impl Player {
         self.ended = false;
         if self.video {
             let (w, h) = self.frame_size(app);
-            let fmt = match self.mode(app) {
-                "iterm" => FrameFormat::Jpeg,
-                "sixel" => FrameFormat::Sixel,
-                _ => FrameFormat::Rgb,
-            };
-            self.reader = Some(FrameReader::start(&self.path, t, w, h, self.fps(app), fmt));
+            let fmt = frame_format(self.mode(app));
+            let fps = self.fps(app);
+            // a reader fx started while the video was selected: its first frames are ready
+            let ready = if t == 0.0 { app.take_warm_player(&warm_key(&self.entry, w, h, fps, fmt)) } else { None };
+            self.reader = Some(ready.unwrap_or_else(|| FrameReader::start(&self.path, t, w, h, fps, fmt)));
         }
         self.last_rows.clear(); // text mode: rows already on screen, to send only changes
         if self.info.has_audio && !self.muted && !self.paused && !self.audio.play(&self.path, t, self.volume) {
@@ -363,6 +331,75 @@ impl Player {
         app.ui.clear(); // full repaint: forget every frame we drew
         app.ui.invalidate_graphics();
     }
+}
+
+/// The renderer the player uses (pictures' renderer, or colour blocks).
+fn play_mode(app: &App) -> &'static str {
+    match app.picture_mode() {
+        Some("kitty") => "kitty",
+        Some("iterm") => "iterm",
+        Some("sixel") => "sixel",
+        Some("truecolor") => "truecolor",
+        _ if app.ui.caps.truecolor => "truecolor",
+        _ => "256",
+    }
+}
+
+fn frame_format(mode: &str) -> FrameFormat {
+    match mode {
+        "iterm" => FrameFormat::Jpeg,
+        "sixel" => FrameFormat::Sixel,
+        _ => FrameFormat::Rgb,
+    }
+}
+
+fn play_fps(app: &App, info: &MediaInfo) -> f64 {
+    let src = if info.fps > 0.0 { info.fps } else { 25.0 };
+    src.min(if play_mode(app) == "kitty" { 24.0 } else { 30.0 })
+}
+
+/// Pixel size to decode frames at, for the current renderer and screen.
+fn frame_size(app: &App, info: &MediaInfo) -> (u32, u32) {
+    let (_, _, cols, rows) = Player::area(app);
+    let (cw, ch) = app.ui.caps.cell_px.unwrap_or((8, 16));
+    let (vw, vh) = (info.width.max(16), info.height.max(9));
+    let (cols, rows) = (cols as u32, rows as u32);
+    let (tw, th) = match play_mode(app) {
+        "kitty" => Target::new((cols * cw).min(800), (rows * ch).min(450)).size(vw, vh),
+        "sixel" => {
+            // real pixels at the terminal's own size (sixel isn't scaled), capped
+            // so the encoder keeps up with 30 fps
+            let (w, h) = Target::new((cols * cw).min(960), (rows * ch).min(540)).size(vw, vh);
+            (w - w % 2, (h - h % 6).max(6))
+        }
+        "iterm" => {
+            let (w, h) = Target::new((cols * cw).min(960), (rows * ch).min(540)).size(vw, vh);
+            (w - w % 2, h - h % 2) // MJPEG wants even sizes
+        }
+        _ => {
+            let t = Target { px_aspect: (ch as f64 / cw as f64) / 2.0, ..Target::new(cols, rows * 2) };
+            let (w, h) = t.size(vw, vh);
+            (w, h - h % 2) // half blocks need pairs of rows
+        }
+    };
+    (tw.max(2), th.max(2))
+}
+
+fn warm_key(e: &Entry, w: u32, h: u32, fps: f64, fmt: FrameFormat) -> String {
+    format!("{}\0{}\0{w}x{h}\0{fps}\0{fmt:?}", e.path, e.mtime())
+}
+
+/// Start decoding e from the beginning, as the player would, so pressing
+/// Enter shows the first frame at once. None if it isn't a playable video.
+pub fn warm_reader(app: &App, e: &Entry, info: &MediaInfo) -> Option<(String, FrameReader)> {
+    if !info.has_video || info.has_cover || !crate::media::have_ffmpeg() {
+        return None;
+    }
+    let path = e.local_path().ok()?;
+    let (w, h) = frame_size(app, info);
+    let fps = play_fps(app, info);
+    let fmt = frame_format(play_mode(app));
+    Some((warm_key(e, w, h, fps, fmt), FrameReader::start(&path, 0.0, w, h, fps, fmt)))
 }
 
 /// Delete the frames this process left in shared memory for kitty.

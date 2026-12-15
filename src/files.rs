@@ -29,6 +29,9 @@ use crate::util::{basename, dirname, join, ljust, short};
 pub const HOVER_SELECT_DELAY: f64 = 0.15;
 pub const PREVIEW_BYTES: usize = 256 * 1024;
 pub const PREVIEW_LINES: usize = 3000;
+/// Seconds on a video before its player decoder is started (not for every
+/// video scrolled past).
+const WARM_DELAY: f64 = 0.35;
 const ARCHIVE_TYPES: &str = ".zip  .tar.gz  .tar.xz  .tar.zst  .tar";
 
 pub type UndoFn = Box<dyn FnOnce() -> Result<(), String>>;
@@ -51,6 +54,10 @@ pub struct Files {
     pub preview_scroll: usize,
     preview_for: String,
     prefetched_for: String, // cursor entry + preview size the prefetch queue was made for
+    /// the player's decoder, started early for the selected video (key, reader)
+    warm_player: Option<(String, crate::media::FrameReader)>,
+    /// the selected video and since when: warm up after WARM_DELAY on it
+    warm_want: Option<(Arc<Entry>, crate::media::MediaInfo, Instant)>,
     pub preview_total: usize,
     pub preview_rows: usize,
     hover_selected: bool,
@@ -84,6 +91,8 @@ impl Files {
             preview_scroll: 0,
             preview_for: String::new(),
             prefetched_for: String::new(),
+            warm_player: None,
+            warm_want: None,
             preview_total: 0,
             preview_rows: 1,
             hover_selected: false,
@@ -292,7 +301,43 @@ impl App {
 
     // ---------- background work ----------
     pub fn files_busy(&self) -> bool {
-        self.files.loader.busy() || self.files.jobs.busy() || self.files.git.busy() || self.files.sizer.busy()
+        self.files.loader.busy() || self.files.jobs.busy() || self.files.git.busy() || self.files.sizer.busy() || self.files.warm_want.is_some()
+    }
+
+    /// The reader started early for this video, if it matches what the player needs.
+    pub fn take_warm_player(&mut self, key: &str) -> Option<crate::media::FrameReader> {
+        match self.files.warm_player.take() {
+            Some((k, r)) if k == key => Some(r),
+            other => {
+                self.files.warm_player = other;
+                None
+            }
+        }
+    }
+
+    /// The selection is (or isn't) this video: wait, then start its decoder.
+    fn want_warm(&mut self, e: Option<(&Arc<Entry>, &crate::media::MediaInfo)>) {
+        let same = |p: &str, fx: &Files| {
+            fx.warm_want.as_ref().is_some_and(|(w, _, _)| w.path == p) || fx.warm_player.as_ref().is_some_and(|(k, _)| k.split('\0').next() == Some(p))
+        };
+        match e {
+            Some((e, mi)) if mi.has_video && !mi.has_cover => {
+                if !same(&e.path, &self.files) {
+                    self.drop_warm_player();
+                    self.files.warm_want = Some((e.clone(), mi.clone(), Instant::now()));
+                }
+            }
+            _ => {
+                self.files.warm_want = None;
+                self.drop_warm_player();
+            }
+        }
+    }
+
+    fn drop_warm_player(&mut self) {
+        if let Some((_, r)) = self.files.warm_player.take() {
+            std::thread::spawn(move || r.stop()); // never make the interface wait for ffmpeg to exit
+        }
     }
 
     pub fn files_progress(&self) -> (u64, u64, u64, usize) {
@@ -308,8 +353,18 @@ impl App {
         on_row && self.cfg.hover_selects && !self.files.hover_selected
     }
 
-    /// Per frame: with hover-select on, resting on a row selects it.
+    /// Per frame: start the selected video's decoder after WARM_DELAY; with
+    /// hover-select on, resting on a row selects it.
     pub fn files_tick(&mut self) {
+        if let Some((e, mi, since)) = &self.files.warm_want {
+            if since.elapsed().as_secs_f64() >= WARM_DELAY {
+                let (e, mi) = (e.clone(), mi.clone());
+                self.files.warm_want = None;
+                if self.current().is_some_and(|c| c.path == e.path) {
+                    self.files.warm_player = crate::player::warm_reader(self, &e, &mi);
+                }
+            }
+        }
         let hover = &self.ui.hover;
         if hover.target_kind() == Some("list") && self.cfg.hover_selects && !self.files.hover_selected
             && hover.since.elapsed().as_secs_f64() >= HOVER_SELECT_DELAY
@@ -513,6 +568,9 @@ impl App {
 
     fn draw_preview_of(&mut self, cur: &Arc<Entry>, px: i32, cols: i32, lh: i32) {
         let cur = cur.clone();
+        if cur.is_dir || cur.in_archive() || !crate::media::is_media(&cur.name) {
+            self.want_warm(None);
+        }
         if self.can_show_picture(&cur) {
             self.draw_picture(&cur, 1, px, cols, lh, false, Source::File);
         } else if !cur.is_dir && crate::pdf::is_pdf(&cur.name) {
@@ -626,6 +684,7 @@ impl App {
             return;
         };
         if let Some(mi) = &info.media {
+            self.want_warm(Some((e, mi)));
             if mi.has_video && self.cfg.image_previews && self.picture_mode().is_some() {
                 self.draw_picture(e, y, x, cols, rows, false, Source::Media);
                 return;
