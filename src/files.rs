@@ -50,6 +50,7 @@ pub struct Files {
     pub rendered: bool, // Markdown/JSON/CSV rendered (true) or raw
     pub preview_scroll: usize,
     preview_for: String,
+    prefetched_for: String, // cursor entry + preview size the prefetch queue was made for
     pub preview_total: usize,
     pub preview_rows: usize,
     hover_selected: bool,
@@ -82,6 +83,7 @@ impl Files {
             rendered: cfg.render_previews,
             preview_scroll: 0,
             preview_for: String::new(),
+            prefetched_for: String::new(),
             preview_total: 0,
             preview_rows: 1,
             hover_selected: false,
@@ -495,6 +497,17 @@ impl App {
         }
         let Some(cur) = self.current() else { return };
         let cols = w - px - 1;
+        self.draw_preview_of(&cur, px, cols, lh);
+        // after this file's own request, so the neighbours never get in its way
+        let sig = format!("{}\0{cols}\0{lh}\0{}\0{}", cur.path, self.files.rendered, self.ui.painter.name);
+        if sig != self.files.prefetched_for {
+            self.files.prefetched_for = sig;
+            self.prefetch_around(cols, lh);
+        }
+    }
+
+    fn draw_preview_of(&mut self, cur: &Arc<Entry>, px: i32, cols: i32, lh: i32) {
+        let cur = cur.clone();
         if self.can_show_picture(&cur) {
             self.draw_picture(&cur, 1, px, cols, lh, false, Source::File);
         } else if !cur.is_dir && crate::pdf::is_pdf(&cur.name) {
@@ -523,14 +536,7 @@ impl App {
                 self.ui.put(1 + row as i32, px, text, st, Some(cols));
             }
         } else if cur.in_archive() || (!cur.is_dir && !cur.broken() && cur.is_regular()) {
-            let (hl, rendered) = (self.cfg.highlight, self.files.rendered);
-            let key = format!("text\0{}\0{}\0{hl}\0{cols}\0{rendered}", cur.path, cur.mtime());
-            let e = cur.clone();
-            let c = cols;
-            let build = Arc::new(move |n: usize| match e.head(PREVIEW_BYTES) {
-                Ok(data) => Loaded::lines(crate::preview::rich_preview(&data, e.size(), &e.name, n, hl, c as usize, rendered)),
-                Err(err) => Loaded::lines(vec![vec![(err, "error".into())]]),
-            });
+            let (key, build) = self.text_job(&cur, cols);
             self.draw_scrolled(&cur, &key, build, 1, px, cols, lh);
         } else {
             let key = format!("{}\0{}\0{lh}\0{}", cur.path, cur.mtime(), self.pane().show_hidden);
@@ -545,13 +551,70 @@ impl App {
         }
     }
 
-    fn draw_media_preview(&mut self, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32) {
+    /// The loader key and a builder (taking how many lines to make) for a text preview.
+    #[allow(clippy::type_complexity)]
+    fn text_job(&self, e: &Arc<Entry>, cols: i32) -> (String, Arc<dyn Fn(usize) -> Loaded + Send + Sync>) {
+        let (hl, rendered) = (self.cfg.highlight, self.files.rendered);
+        let key = format!("text\0{}\0{}\0{hl}\0{cols}\0{rendered}", e.path, e.mtime());
+        let e = e.clone();
+        let build = Arc::new(move |n: usize| match e.head(PREVIEW_BYTES) {
+            Ok(data) => Loaded::lines(crate::preview::rich_preview(&data, e.size(), &e.name, n, hl, cols as usize, rendered)),
+            Err(err) => Loaded::lines(vec![vec![(err, "error".into())]]),
+        });
+        (key, build)
+    }
+
+    fn media_info_job(e: &Arc<Entry>) -> (String, crate::images::Build) {
         let key = format!("media-info\0{}\0{}", e.path, e.mtime());
         let ent = e.clone();
-        let info = self.files.loader.request(&key, move || match ent.local_path().and_then(|p| crate::media::probe(&p)) {
+        let job = move || match ent.local_path().and_then(|p| crate::media::probe(&p)) {
             Ok(mi) => Loaded { media: Some(mi), ..Default::default() },
             Err(err) => Loaded::error(err),
-        });
+        };
+        (key, Box::new(job))
+    }
+
+    /// Build the previews of the entries around the cursor while idle, so
+    /// moving to them shows a finished preview (pictures, video frames, text).
+    fn prefetch_around(&mut self, cols: i32, lh: i32) {
+        let pane = self.pane();
+        let n = pane.entries.len();
+        if n == 0 {
+            return;
+        }
+        let c = pane.cursor;
+        let mut around: Vec<Arc<Entry>> = Vec::new();
+        for i in [c + 1, c.wrapping_sub(1), c + 2] {
+            if i < n {
+                around.push(pane.entries[i].clone());
+            }
+        }
+        let mut jobs: Vec<(String, crate::images::Build)> = Vec::new();
+        for e in around {
+            if e.is_dir || e.broken() || e.in_archive() || !e.is_regular() {
+                continue;
+            }
+            if self.can_show_picture(&e) {
+                jobs.extend(self.picture_job(&e, cols, lh, Source::File));
+            } else if crate::pdf::is_pdf(&e.name) || is_archive(&e.name) {
+                continue; // their previews are cheap or have their own caches
+            } else if crate::media::is_media(&e.name) {
+                jobs.push(Self::media_info_job(&e));
+                if self.cfg.image_previews && self.picture_mode().is_some() {
+                    jobs.extend(self.picture_job(&e, cols, lh, Source::Media));
+                }
+            } else {
+                let (key, build) = self.text_job(&e, cols);
+                let rows = lh.max(1) as usize * 2; // the same first part draw_scrolled asks for
+                jobs.push((format!("{key}\0quick"), Box::new(move || build(rows))));
+            }
+        }
+        self.files.loader.prefetch(jobs);
+    }
+
+    fn draw_media_preview(&mut self, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32) {
+        let (key, job) = Self::media_info_job(e);
+        let info = self.files.loader.request(&key, job);
         let Some(info) = info else {
             let st = self.ui.style("dim");
             self.ui.put(y, x, "reading…", st, Some(cols));
@@ -683,12 +746,12 @@ impl App {
         self.cfg.image_previews && !e.is_dir && !e.broken() && is_image(&e.name) && self.picture_mode().is_some()
     }
 
-    /// An info line, then the picture below it (decoded in the background).
-    pub fn draw_picture(&mut self, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32, center: bool, source: Source) {
+    /// The loader key and job for a picture preview of e in a cols x rows box.
+    fn picture_job(&self, e: &Arc<Entry>, cols: i32, rows: i32, source: Source) -> Option<(String, crate::images::Build)> {
         if cols < 2 || rows < 2 {
-            return;
+            return None;
         }
-        let Some(mode) = self.picture_mode() else { return };
+        let mode = self.picture_mode()?;
         let cell_px = self.ui.caps.cell_px;
         let colors = self.ui.painter.colors();
         let (bw, bh) = (cols, rows - 1);
@@ -726,6 +789,13 @@ impl App {
                 Err(err) => Loaded::error(err),
             }
         };
+        Some((key, Box::new(job)))
+    }
+
+    /// An info line, then the picture below it (decoded in the background).
+    pub fn draw_picture(&mut self, e: &Arc<Entry>, y: i32, x: i32, cols: i32, rows: i32, center: bool, source: Source) {
+        let Some(mode) = self.picture_mode() else { return };
+        let Some((key, job)) = self.picture_job(e, cols, rows, source.clone()) else { return };
         let result = self.files.loader.request(&key, job);
         let dim = self.ui.style("dim");
         match result {

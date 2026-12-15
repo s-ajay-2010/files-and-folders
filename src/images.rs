@@ -200,6 +200,8 @@ pub type Build = Box<dyn FnOnce() -> Loaded + Send>;
 struct Shared {
     cache: VecDeque<(String, Arc<Loaded>)>,
     wanted: Option<(String, Option<Build>)>,
+    /// low priority: built only when nothing is wanted (the next files' previews)
+    ahead: VecDeque<(String, Build)>,
     version: u64,
 }
 
@@ -214,7 +216,7 @@ pub struct Loader {
 impl Loader {
     pub fn new(waker: Option<crate::term::Waker>) -> Loader {
         Loader {
-            shared: Arc::new((Mutex::new(Shared { cache: VecDeque::new(), wanted: None, version: 0 }), Condvar::new())),
+            shared: Arc::new((Mutex::new(Shared { cache: VecDeque::new(), wanted: None, ahead: VecDeque::new(), version: 0 }), Condvar::new())),
             capacity: 24,
             started: false,
             waker,
@@ -244,6 +246,33 @@ impl Loader {
                 s.wanted = Some((key.to_string(), Some(Box::new(build))));
             }
         }
+        self.start();
+        self.shared.1.notify_one();
+        None
+    }
+
+    /// Replace the low-priority queue: build these when idle, so moving to
+    /// them shows a finished preview. Already-cached keys are skipped.
+    pub fn prefetch(&mut self, jobs: Vec<(String, Build)>) {
+        {
+            let mut s = self.shared.0.lock().unwrap();
+            s.ahead.clear();
+            for (key, build) in jobs {
+                let cached = s.cache.iter().any(|(k, _)| *k == key);
+                let wanted = s.wanted.as_ref().is_some_and(|(k, _)| *k == key);
+                if !cached && !wanted {
+                    s.ahead.push_back((key, build));
+                }
+            }
+            if s.ahead.is_empty() {
+                return;
+            }
+        }
+        self.start();
+        self.shared.1.notify_one();
+    }
+
+    fn start(&mut self) {
         if !self.started {
             self.started = true;
             let shared = self.shared.clone();
@@ -251,8 +280,6 @@ impl Loader {
             let waker = self.waker;
             std::thread::spawn(move || worker(shared, capacity, waker));
         }
-        self.shared.1.notify_one();
-        None
     }
 
     /// The cached result for key, without queueing anything.
@@ -265,12 +292,20 @@ impl Loader {
 
 fn worker(shared: Arc<(Mutex<Shared>, Condvar)>, capacity: usize, waker: Option<crate::term::Waker>) {
     loop {
-        let (key, build) = {
+        let (key, build, ahead) = {
             let mut s = shared.0.lock().unwrap();
             loop {
                 if let Some((k, b)) = s.wanted.as_mut() {
                     if let Some(build) = b.take() {
-                        break (k.clone(), build);
+                        break (k.clone(), build, false);
+                    }
+                }
+                if s.wanted.is_none() {
+                    if let Some((k, build)) = s.ahead.pop_front() {
+                        if !s.cache.iter().any(|(c, _)| *c == k) {
+                            break (k, build, true);
+                        }
+                        continue;
                     }
                 }
                 s = shared.1.wait(s).unwrap();
@@ -279,19 +314,26 @@ fn worker(shared: Arc<(Mutex<Shared>, Condvar)>, capacity: usize, waker: Option<
         // never let a bad file kill the worker
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(build))
             .unwrap_or_else(|_| Loaded::error("cannot preview (internal error)"));
-        {
+        let show = {
             let mut s = shared.0.lock().unwrap();
-            s.version += 1;
+            // a prefetched result needs no redraw, unless the screen asked for
+            // it while it was being built (then it is also not built twice)
+            let wanted_now = s.wanted.as_ref().is_some_and(|(k, _)| *k == key);
+            let show = !ahead || wanted_now;
+            if show {
+                s.version += 1;
+            }
             s.cache.retain(|(k, _)| *k != key);
             s.cache.push_back((key.clone(), Arc::new(result)));
             while s.cache.len() > capacity {
                 s.cache.pop_front();
             }
-            if s.wanted.as_ref().is_some_and(|(k, _)| *k == key) {
+            if wanted_now {
                 s.wanted = None;
             }
-        }
-        if let Some(w) = waker {
+            show
+        };
+        if let (Some(w), true) = (waker, show) {
             w.wake();
         }
     }
