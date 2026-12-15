@@ -1,1 +1,3 @@
 target/
+# the full screen recording (shows private files); the README uses assets/demo.webp
+assets/demo_vid.mp4
