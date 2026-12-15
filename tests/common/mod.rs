@@ -122,6 +122,7 @@ impl Fx {
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
             .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("FX_ONLY_HOME_TRASH", "1") // never touch real drives' trash
             .env("EDITOR", "true")
             .env("VISUAL", "")
             .env_remove("TMUX")

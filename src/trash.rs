@@ -10,7 +10,7 @@
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::util::{abspath, basename, dirname, strerror};
 
@@ -123,6 +123,7 @@ pub fn trash(path: &str) -> Result<TrashedItem, String> {
     Ok(TrashedItem { original: path, trashed: target, info })
 }
 
+/// Move an item back where it was (making its folder again if needed).
 pub fn restore(item: &TrashedItem) -> Result<(), String> {
     if fs::symlink_metadata(&item.original).is_ok() {
         return Err(format!("{} already exists again", basename(&item.original)));
@@ -152,9 +153,64 @@ pub fn unquote(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// What is in the home trash, newest first: (item, deletion date as written).
-pub fn list() -> Vec<(TrashedItem, String)> {
-    let folder = home_trash();
+/// File systems on local disks: only these are searched for trash folders
+/// (looking into a dead network mount can hang).
+const LOCAL_FS: &[&str] = &[
+    "ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "bcachefs", "zfs", "jfs", "reiserfs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "hfsplus",
+];
+
+/// Mount points of local disks, from /proc/self/mountinfo text.
+pub fn local_mounts(mountinfo: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for line in mountinfo.lines() {
+        let Some((left, right)) = line.split_once(" - ") else { continue };
+        let Some(point) = left.split(' ').nth(4) else { continue };
+        let Some(fstype) = right.split(' ').next() else { continue };
+        if LOCAL_FS.contains(&fstype) {
+            // spaces and the like are written as \040 (octal)
+            let b = point.as_bytes();
+            let mut bytes = Vec::with_capacity(b.len());
+            let mut i = 0;
+            while i < b.len() {
+                if b[i] == b'\\' && i + 3 < b.len() {
+                    if let Ok(v) = u8::from_str_radix(&point[i + 1..i + 4], 8) {
+                        bytes.push(v);
+                        i += 4;
+                        continue;
+                    }
+                }
+                bytes.push(b[i]);
+                i += 1;
+            }
+            let p = String::from_utf8_lossy(&bytes).into_owned();
+            out.push(PathBuf::from(p));
+        }
+    }
+    out
+}
+
+/// Every trash folder that exists: (folder, the drive's top for relative
+/// paths; None for the home trash, whose paths are absolute).
+fn trash_folders() -> Vec<(PathBuf, Option<PathBuf>)> {
+    let mut out = vec![(home_trash(), None)];
+    if std::env::var_os("FX_ONLY_HOME_TRASH").is_some() {
+        return out; // the tests: never look at (or empty) real drives' trash
+    }
+    let uid = crate::util::uid();
+    let mounts = fs::read_to_string("/proc/self/mountinfo").map(|t| local_mounts(&t)).unwrap_or_default();
+    for top in mounts {
+        for folder in [top.join(".Trash").join(uid.to_string()), top.join(format!(".Trash-{uid}"))] {
+            let same = out.iter().any(|(f, _)| fs::canonicalize(f).ok() == fs::canonicalize(&folder).ok() && folder.exists());
+            if !same && folder.join("info").is_dir() {
+                out.push((folder, Some(top.clone())));
+            }
+        }
+    }
+    out
+}
+
+/// What one trash folder holds.
+fn list_in(folder: &Path, top: Option<&Path>) -> Vec<(TrashedItem, String)> {
     let Ok(rd) = fs::read_dir(folder.join("info")) else { return Vec::new() };
     let mut items = Vec::new();
     for e in rd.flatten() {
@@ -174,9 +230,21 @@ pub fn list() -> Vec<(TrashedItem, String)> {
         if fs::symlink_metadata(&trashed).is_err() {
             continue;
         }
-        let original = if original.starts_with('/') { original } else { format!("/{original}") };
+        // relative paths (other drives) are relative to the drive's top
+        let original = if original.starts_with('/') {
+            original
+        } else {
+            top.map(|t| t.join(&original)).unwrap_or_else(|| PathBuf::from("/").join(&original)).to_string_lossy().into_owned()
+        };
         items.push((TrashedItem { original, trashed, info: e.path() }, when));
     }
+    items
+}
+
+/// What is in the trash (your home trash and the trash folders on other
+/// local drives), newest first: (item, deletion date as written).
+pub fn list() -> Vec<(TrashedItem, String)> {
+    let mut items: Vec<(TrashedItem, String)> = trash_folders().iter().flat_map(|(f, top)| list_in(f, top.as_deref())).collect();
     items.sort_by(|a, b| b.1.cmp(&a.1));
     items
 }
@@ -196,6 +264,7 @@ mod tests {
     fn trash_and_restore() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
+        std::env::set_var("FX_ONLY_HOME_TRASH", "1"); // not this machine's other drives
         let f = dir.path().join("a b.txt");
         fs::write(&f, "x").unwrap();
         let item = trash(f.to_str().unwrap()).unwrap();
@@ -212,5 +281,29 @@ mod tests {
         assert!(f.exists() && !item.info.exists());
         assert!(list().is_empty());
         assert_eq!(unquote("a%20b%2"), "a b%2");
+    }
+
+    #[test]
+    fn mounts_and_other_drive_trash() {
+        let info = "28 34 0:26 / /proc rw - proc proc rw\n\
+                    40 34 8:2 / / rw - btrfs /dev/sda2 rw\n\
+                    41 34 8:3 / /mnt/My\\040Disk rw - ext4 /dev/sdb1 rw\n\
+                    43 34 8:4 / /mnt/Fotos-Müller rw - exfat /dev/sdc1 rw\n\
+                    42 34 0:50 / /net/share rw - nfs4 server:/x rw\n";
+        assert_eq!(local_mounts(info), vec![PathBuf::from("/"), PathBuf::from("/mnt/My Disk"), PathBuf::from("/mnt/Fotos-Müller")]);
+
+        // another drive's trash: paths relative to the drive's top
+        let drive = tempfile::tempdir().unwrap();
+        let folder = drive.path().join(".Trash-1000");
+        fs::create_dir_all(folder.join("info")).unwrap();
+        fs::create_dir_all(folder.join("files")).unwrap();
+        fs::write(folder.join("files/photo.jpg"), "x").unwrap();
+        fs::write(folder.join("info/photo.jpg.trashinfo"), "[Trash Info]\nPath=pics/photo%201.jpg\nDeletionDate=2026-12-15T10:00:00\n").unwrap();
+        let items = list_in(&folder, Some(drive.path()));
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].0.original, drive.path().join("pics/photo 1.jpg").to_string_lossy());
+        // restoring puts it back on that drive, making the folder again
+        restore(&items[0].0).unwrap();
+        assert!(drive.path().join("pics/photo 1.jpg").exists());
     }
 }

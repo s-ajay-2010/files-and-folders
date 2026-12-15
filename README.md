@@ -147,7 +147,7 @@ The keys you'll use most, in the vim keymap (classic in brackets):
 | `D` / `F8` | move to the **trash**, the same one your desktop uses (`trash = no` deletes for good instead) |
 | `X` | delete **permanently**, after you confirm |
 | `u` | **undo**: trash, rename, bulk rename, new file, paste, move, link or compress |
-| `B` | browse the **trash**: restore items to where they were, delete them for good, or empty it |
+| `B` | browse the **trash**: restore items to where they were, delete them for good, or empty it. Covers your home trash and the trash folders on other local drives (`.Trash-<uid>`) |
 | `z` | **compress** into `.zip`, `.tar.gz`, `.tar.xz`, `.tar.zst` or `.tar` (the name you type picks the format) |
 | `J` | background **jobs**. Enter cancels a running one, and half-copied files are removed |
 | `Space`, `Ctrl-A`, `*` | mark one, mark all (press again to unmark all), invert the marks |
